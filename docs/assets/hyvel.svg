@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100" role="img" aria-labelledby="name">
   <title id="name">Hyvel</title>
-  <rect width="100" height="100" rx="16" fill="#11111B"/>
-  <path fill="#89B4FA" d="M18.4 78V18H32V35H37.6A24.8 24.8 0 0 1 62.4 59.8V78H48.8V59.8A11.2 12.4 0 0 0 37.6 47.4H32V78Z"/>
-  <path fill="#CBA6F7" d="M68 64.4H81.6V78H68Z"/>
+  <rect width="100" height="100" rx="19" fill="#11111B"/>
+  <path fill="#89B4FA" d="M18 57V26Q18 19 25 19H31Q38 19 38 26V50C31 56 24 58 18 57ZM18 71Q28 74 38 69V74Q38 81 31 81H25Q18 81 18 74ZM62 30V26Q62 19 69 19H75Q82 19 82 26V28Q74 25 62 30ZM62 50C71 44 82 47 82 54V74Q82 81 75 81H69Q62 81 62 74Z"/>
+  <path fill="#9370BE" d="M15 52Q13 55 15 62L18 60V49ZM66 45Q84 40 84 54Q91 49 90 40Q85 31 66 45Z"/>
+  <path fill="#CBA6F7" d="M18 49V59C40 65 50 28 75 28C89 28 92 37 89 47C87 35 71 38 57 53C46 65 36 72 22 70C10 69 6 59 18 49Z"/>
 </svg>
