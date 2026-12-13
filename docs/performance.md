@@ -43,25 +43,32 @@ is no per-draw log write or idle diagnostics polling loop.
 
 ## Haptics
 
-The core decides when (`HapticKind`): a press as a key goes down, a release
-tick when a key held 200 ms or more lifts and types, a tick per space-bar
-cursor step and per word a held delete removes, a hold when a menu opens.
-`Haptics` decides how, under Settings → Key feel → Vibration.
-Release and gesture ticks can be turned off separately.
+Rust requests feedback through `HapticKind` on a key press, when a hold
+menu opens, at each cursor step on the space bar and for each whole word
+Backspace deletes. A key that types on release also gets a release tick
+if you held it for at least 200 ms. In **Key feel**, you can turn off
+**Tick on release** and **Gesture feedback** separately.
 
-- **Hyvel click** (default; hex's `KeyHaptics.kt`): `PRIMITIVE_CLICK` on press
-  and `PRIMITIVE_TICK` on release, scaled 0–1 by the strength slider, where
-  the vibrator has the primitives; otherwise the predefined `EFFECT_CLICK` /
-  `EFFECT_TICK`; a raw one-shot pulse (20/12 ms) only where the vibrator says
-  it has neither.
-- **Soft tick** uses a tick on press. **Deep tap** uses a thud.
-  **Off** silences vibration independently of the phone's key sounds.
-- **Phone default** uses `View.performHapticFeedback` with
-  `KEYBOARD_PRESS` / `KEYBOARD_RELEASE`, which One UI routes to Samsung's own
-  tuned keyboard effect. The phone controls strength.
+Hyvel's `Haptics` class uses the **Vibration** setting for each request.
 
-Android’s touch feedback and intensity settings apply to all styles. The diagnostics report names the
-path the last request took (primitive, predefined or pulse).
+| Style | Press | Release |
+|---|---|---|
+| Hyvel click, the default | Click | Tick |
+| Soft tick | Tick | Tick |
+| Deep tap | Thud | Tick |
+| Phone default | `KEYBOARD_PRESS` | `KEYBOARD_RELEASE` |
+| Off | None | None |
+
+Hyvel click follows Hex's `KeyHaptics.kt`. For all three Hyvel styles,
+`Haptics` scales the vibration primitive by the strength setting. If the
+phone lacks that primitive, Hyvel requests the predefined effect. If the
+phone lacks both, Hyvel requests a single pulse of 20 ms for a click,
+12 ms for a tick or 30 ms for a thud. Diagnostics show which method
+Hyvel last requested.
+
+**Phone default** calls `View.performHapticFeedback`. The phone controls
+the effect and strength. Android's touch feedback and intensity settings
+apply to all styles. **Key sound** works independently of vibration.
 
 ## PR regression gate
 

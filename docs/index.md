@@ -7,7 +7,7 @@
 - [CI, caches and releases](ci.md)
 - [Measure performance](performance.md)
 - [Which test protects what](test-map.md)
-- [Hold menus and the space bar](key-alternatives.md)
+- [Layouts, symbol shortcuts, key feel and the space bar](key-alternatives.md)
 - [Licences and generated notices](licenses.md)
 
 ## Understand the system
@@ -17,13 +17,13 @@
 - [Rendering decision](decisions/0003-rendering.md)
 - [Editing and undo](decisions/0010-editing-pipeline.md)
 - [Emoji picker](emoji-picker.md)
-- [Dictation: recording, transcripts, recovery and calls](dictation.md)
+- [On-device and cloud dictation](dictation.md)
 - [Clipboard, clean links, paste, passwords and autofill](clipboard.md)
 - [Personal vocabulary file](vocabulary-format.md)
 - [Personal typing dataset: recording, the self-describing export and conversion](personal-dataset.md)
 - [Swipe typing: gesture, hex's decoder, threads and accuracy](swipe-typing.md)
 - [Auto-correct: the typing core, where it applies and what it may replace](autocorrect.md)
-- [Typing models: eight language packs and Hex's HXTM format](typing-models.md)
+- [Typing languages and Hex's HXTM model format](typing-models.md)
 - [Typing quality gate: held-out sentences, thresholds and the baseline](typing-gate.md)
 
 `mise run docs:api` builds the Rust API reference under `target/doc`.

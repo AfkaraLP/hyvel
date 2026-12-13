@@ -5,7 +5,7 @@ Keep the typing path small enough to understand and measure.
 
 ## Typing
 
-- Decode taps and swipes with one or both selected languages active. Preserve the user's words
+- Use the selected languages for taps and swipes. Preserve the user's words
   across upgrades. Check changes with the [typing gate](typing-gate.md).
 - Keep Shift, Backspace, space and Enter in the same frame across layers.
   Draw and hit-test the same rectangles. A hold menu must fit without moving

@@ -31,9 +31,10 @@ emoji data, the font or the hold-menu characters needs the matching entry in
   non-commercial or source-available terms, in the shipped app.
 - Record where data came from (URL, revision or digest) next to the tool that
   builds it, and the changes made, as CC BY requires.
-- Do not copy code or data from keyboards whose licence is not an open-source
-  licence. Layout facts are taken from AOSP LatinIME (Apache-2.0) and hex
-  (MIT), and from xkeyboard-config for Workman and Dvorak. See [hold menus](key-alternatives.md).
+- Use only open-source keyboards for layout code and data. Hyvel uses
+  AOSP LatinIME under Apache-2.0 and Hex under MIT. Workman and Dvorak
+  also use the letter order in xkeyboard-config. See the
+  [layout sources](key-alternatives.md#sources).
 - Build-time tools may use other licences when nothing of theirs is shipped:
   `tools/dictgen` uses `spellbook` (MPL-2.0) and LibreOffice's `sv_SE`
   Hunspell dictionary (LGPL-3.0) only to filter spellings while building

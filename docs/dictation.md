@@ -1,241 +1,235 @@
 # Dictation
 
-Choose **Settings → Dictation → Transcription**. Voice input is off by
-default. The microphone, encrypted draft, review and insertion work the
-same way with each engine. Switching engines cancels an active draft.
-Turning voice input off clears drafts and recent dictations.
+Voice input is off by default. In **Dictation**, choose a model under
+**Transcription**. Turn on **Voice input** and allow microphone access.
 
-| Engine | Where it runs | Getting started |
+| Model | Languages | Setup |
 |---|---|---|
-| Whisper Tiny | On this phone | Included in the APK. Works in airplane mode. |
-| Whisper Small | On this phone | Download 190 MB for higher accuracy. |
-| Parakeet TDT-CTC 110M | On this phone | Download 135 MB for English speech. |
-| Cloud provider | Your endpoint | Accept the disclosure and supply a key. Optional cleanup uses a second request. |
+| Whisper Tiny | Multilingual | Included |
+| Whisper Small | Multilingual | 190 MB download |
+| Parakeet TDT-CTC 110M | English | 135 MB download |
+| Cloud provider | Depends on the provider | Confirm audio sharing and save an API key for your provider. |
 
-Downloads contact Hugging Face only when requested. Each temporary file
-must match the pinned byte count and SHA-256 before atomic installation.
-Select the downloaded model to use it. Switch away from it before removing
-it. Model files stay in app-private storage outside backups.
+The three local models work in airplane mode. If transcription fails,
+the recording stays on your phone. If Whisper misses words in a short
+recording, try setting **Spoken language** manually.
 
-Whisper can detect the language or use your spoken-language setting.
-Choosing the language explicitly can help with short recordings. Local
-dictation never requests cloud cleanup or falls back to a provider on
-failure. The engine is frozen with the draft. Local approval cannot
-authorise a cloud request.
+Hyvel downloads models from Hugging Face on request. It checks the size
+and SHA-256 digest before installing each file with an atomic rename.
+Android excludes the files from backups. Select the model again after
+downloading it. To remove it, switch to Whisper Tiny, tap the downloaded
+model under **On this phone** and choose **Remove download**.
 
-## What you see
+Switching engines discards the draft. Turning off voice input deletes
+the draft and recent dictations but keeps downloaded models.
 
-There is one unfinished dictation, the *draft*, and a short list of *recent
-dictations*.
+## Record and insert text
 
-- **The voice button** (end of the suggestion strip) starts a dictation in a
-  text field. The suggestion row, and only that row, becomes the *dictation
-  row* (hex's recording bar): **✕** (discards the recording in one tap),
-  hex's dot field with the elapsed time, **Pause** / **Resume**, **Recent
-  dictations** (the clipboard panel), and **■ Stop** / **✓ Finish** / **✓
-  Retry** in the accent. The toolbar and the keys stay: type, correct and
-  move the cursor while you talk. Hiding the keyboard, locking or switching
-  fields pauses: the microphone is never kept in the background.
-- **The dot field** is hex's iPhone scope (`DotScope.swift`): two braided
-  traces across a grid of dots, loudness travelling out from the middle,
-  a slow breath (5.5 s) in the pauses between words, the theme accent
-  during recording, a cooler tone while transcribing and the theme error
-  colour on a failure. It opens from the middle when a dictation starts.
-- **The full surface** (tap the row's line when it is not recording, or a
-  draft waiting for review) takes the keys' place: Back, the state, the dot
-  field, and one row of round controls that keep their places: **Cancel**,
-  **Pause** / **Resume**, **Stop** / **Finish**. Back returns to the row.
-- **Stop** transcribes everything recorded, including earlier parts before a
-  pause or a restart. With **Clean up** on, the original is cleaned with the
-  cleanup model (Fast tier and custom prompt as set); **Skip cleanup** uses
-  the original at once. A cleanup has 8 seconds; then the original is used.
-- **An uninterrupted dictation inserts itself** into its field at the cursor
-  as it is then (typing meanwhile is fine). After an interruption (another
-  field, hiding, a restart, a failure) the transcript waits for review and a
-  deliberate **Insert** into the field that is current when you tap it (the
-  row's ✓, or the surface's).
-- **Review** shows the transcript; Original, Cleaned and Edited stay
-  selectable; tapping the text edits it there with a private local keyboard
-  (nothing reaches the app before Insert). **Copy** copies it (marked as
-  Hyvel's own, so clipboard history skips it); the trash discards it after
-  one confirmation.
-- **Recent dictations** appear alongside copies in the clipboard panel’s
-  **Recent** tab. **Voice** filters the list to dictations. The last 20
-  transcripts stay available even after insertion. Tap one to insert it into
-  the current field, Copy it, or × to dismiss it for good. Turning voice input
-  off deletes them. They are never shown or inserted in private mode or a
-  password field.
+Tap the microphone in the suggestion strip. You can still type and move
+the cursor. The dots show volume in your theme's accent colour. They shift
+to a cooler colour during transcription and the error colour on failure.
 
-Problems are one line on the dictation row (its dots turn coral; tap the line
-for the surface and the whole text) or on the surface, and the draft keeps
-its audio or text:
+- **Pause** stops the microphone. **Resume** continues the recording.
+  Hiding the keyboard, locking the phone or switching fields pauses
+  capture. The close button discards the recording in one tap.
+- Tap **Stop** while recording or **Finish** while paused. Hyvel
+  transcribes the entire recording, including audio saved before a
+  restart. At 120 seconds, transcription starts automatically.
+- If you stay in the same field, Hyvel inserts the transcript at the
+  current cursor. After an interruption or restart, check the text and
+  tap **Insert** in your chosen field.
+- When the microphone is idle, tap the status line to open the panel.
+  **Back** returns to the keys. Tap a transcript to edit it privately.
+  You can switch between the original, cleaned and edited versions.
+  **Insert** sends the text to the app. **Copy** puts it on the clipboard.
+  The trash button asks before discarding it.
 
-| What happened | Line | Next |
-|---|---|---|
-| Stopped before the microphone delivered audio | Nothing was recorded. | Speak again |
-| No speech in the audio | No speech was recognized. | Speak again, Finish |
-| No network, timeout, provider error, missing API key | Couldn't transcribe: no network connection. (etc.) | Retry, Resume |
-| The system gave the microphone to another app (a call) | The system gave the microphone to another app, such as a call… | Resume, Finish |
-| Microphone busy, unavailable or permission revoked | Microphone permission is needed: open Hyvel settings › Voice (etc.) | Resume |
-| Kept audio at the length limit (120 s) | This recording is at its length limit. | Retry |
-| The field took no text | The app didn't accept the text. Try again, or Copy it. | Insert, Copy |
-| The transcript could not be saved | Couldn't save the transcript. It's kept here: Insert or Copy it. | Insert, Copy |
+**Recent dictations** opens the [clipboard](clipboard.md). **Recent** lists
+copies and dictations together, newest first. **Voice** shows up to 20
+dictations, including those you inserted. Tap a transcript to reuse it.
+You can also copy or dismiss it. Hyvel excludes its own transcript copies
+from clipboard history.
 
-Nothing retries a paid request or reopens the microphone by itself. An empty
-capture is never sent.
+## Cloud cleanup
+
+Your cloud provider receives the audio after you stop recording.
+**Clean up** sends a second request with the transcript and any available
+destination details. These include the app's package name, field type and
+whether you're writing prose or code. Hyvel excludes surrounding text.
+
+You can choose a cleanup model and supply a prompt. Hyvel uses the
+original transcript if you tap **Skip**, cleanup fails or eight seconds
+pass. Local models skip cleanup.
+
+## When dictation stops
+
+Tap the status line for details. Hyvel keeps the draft. It never sends
+empty audio, retries a paid request or reopens the microphone on its own.
+
+| Problem | Next step |
+|---|---|
+| Empty recording | Tap **Speak again**. |
+| No speech detected | Tap **Speak again** or **Finish**. |
+| Local transcription failed | Check the selected model and tap **Retry**. |
+| Cloud request failed | Check the connection and provider key. Retry or resume speaking. |
+| Call in progress | Resume after the call or finish with the audio you have. |
+| Microphone unavailable | Check microphone access in **Dictation**, then tap **Resume**. |
+| Draft at the 120-second limit | Retry transcription. You cannot add more audio. |
+| Insertion or save failed | Tap **Insert** or **Copy** while the draft is open. |
 
 ## During a call
 
-Android 10+ shares the microphone by policy rather than failing: while a call
-app (Discord, WhatsApp, the phone) captures with its communication source,
-another app's ordinary capture keeps running but receives silence. As far as
-AOSP's audio policy goes (`AudioPolicyService`), the input method gets an
-exception only during an RTT call, and only with `VOICE_RECOGNITION`, which
-is the source Hyvel uses. So dictation during a Discord call is expected to
-be silenced. Hyvel asks the platform every half second
-(`AudioRecord.getActiveRecordingConfiguration().isClientSilenced()`) and, when
-silenced, stops with the line above instead of sending silence that would come
-back as "no speech". Whatever was recorded before is kept; Resume after the
-call. Hyvel never takes the microphone from the call (no communication
-source, no exclusive capture).
+Android can send silence to Hyvel while another app uses the microphone
+for a call. Hyvel uses `VOICE_RECOGNITION`. Android's `AudioPolicyService`
+allows an input method to share a call's audio input under that source
+during a real-time text call.
 
-Not verified on a device: whether a Fold7 on One UI silences an IME during a
-Discord or phone call, and whether the check fires before the first second.
-See the phone checklist.
+Every half second, Hyvel checks
+`AudioRecord.getActiveRecordingConfiguration().isClientSilenced()`.
+If Android reports silence, Hyvel stops recording and keeps the audio it
+already captured. It never requests exclusive access to the microphone.
+The Galaxy Z Fold7 still needs a test during a Discord or phone call to
+check whether One UI silences Hyvel and how soon it reports the change.
 
 ## Design
 
-Rust decides, Java does the I/O. `crates/core/src/session/voice.rs` owns:
+### Draft and request lifetime
 
-- **The draft**: `Recording → Paused(why) | Transcribing → Saving →
-  Cleaning → Saving → Review`, its frozen settings, the field of an
-  uninterrupted dictation (cleared by any interruption), open or behind the
-  button, and one problem line.
-- **One ticket**: every host job (recording, request, save, insertion, copy)
-  carries the draft's current ticket. A result for any other ticket is stale
-  and changes nothing; that is the whole cancellation and late-result story.
-- **Deadlines** as session timers (60 s transcription, 8 s cleanup): on
-  expiry the request is cancelled and the draft moves on.
-- **Recent transcripts** (newest first, at most 20). A transcription result
-  becomes a transcript and the core asks the host to save (`voice_save`); only
-  the host's `saved` lets cleanup be sent or the text be inserted. A cleaned
-  version is saved the same way.
-- **Insertion** in three steps: `voice_insert` asks the host to check and
-  observe the editor as it is now; the core adopts that observation and
-  commits through the common editing pipeline (with undo); `voice_insert_check`
-  reports whether the editor applied the batch. Only an applied commit retires
-  the draft; a refused one restores the mirror and history exactly. Raw
-  editors (terminals) get one literal commit and are never read as documents.
+`crates/core/src/session/voice.rs` tracks one draft. It keeps the settings
+from the start of recording across pauses and restarts. An interruption
+clears the original destination field. Each job carries a ticket. The
+session ignores results for any ticket except the current one. Session
+timers cancel transcription after 60 seconds and cleanup after 8 seconds.
 
-`voice_api.rs` builds and parses the provider requests (transcription
-multipart with languages; cleanup on `/responses`, or `/chat/completions`
-with a predicted output for `gpt-4.1-mini` on OpenAI; Fast tier only for Luna
-on OpenAI). Only the transcript is the editable input; the destination (app
-package, field kind, prose or code; never text) is data, and a cleanup that
-echoes it is rejected whole. Error bodies are never echoed.
+1. When transcription finishes, the session sends `voice_save`. Android
+   must report `saved` before automatic insertion or cleanup. Hyvel saves
+   the cleaned version the same way.
+2. Before inserting text, `voice_insert` asks Android to observe the
+   current editor. The session uses that observation to apply one edit
+   with undo support.
+3. `voice_insert_check` verifies that the editor applied the edit. On
+   success the session closes the draft. On refusal it restores the editor
+   mirror and undo history. Raw editors such as terminals get one literal
+   commit. Hyvel never reads them as documents.
 
-Java, all ticketed:
+`voice_api.rs` builds and parses cloud requests. Transcription uses a
+multipart upload with language settings. Cleanup uses `/responses`, except
+for predicted output with OpenAI's `gpt-4.1-mini` on `/chat/completions`.
+Hyvel requests the fast tier only for Luna on OpenAI. It rejects cleanup
+results that echo destination metadata and never displays provider error
+bodies.
 
-| Class | Does |
+### Android classes
+
+| Class | Responsibility |
 |---|---|
-| `Dictation` | The effects: starts and stops capture, reads the journal and sends requests, saves on `voice_save`, observes the editor, copies; restores the saved transcripts and draft; checkpoints after every effect list. |
-| `VoiceRecorder` | One recording at a time in the process (a semaphore held until the listener saved the end), straight into the journal; ends as stopped, limit, silenced or failed; always releases the microphone. |
-| `VoiceRecoveryFiles` | The draft (snapshot, destination, audio journal framed per second; gone after 24 h) and the recent transcripts, AES-GCM under a Keystore key in no-backup storage. One IO thread, so writes keep their order. |
-| `VoiceClient` | One worker for local or cloud transcription, a `Call` per ticket that a cancel at any point (queued, encoding, connecting) stops from sending or delivering; plain failure reasons. |
-| `SpeechModel` | Installs optional weights, loads the selected Hex JNI recognizer on the worker, cancels by job ID and frees it after each decode. |
-| `DictationRow` | The draft in the suggestion row's place: the dot field, elapsed time, problem line and the controls its phase allows. |
-| `DictationPanel` | The full surface: capture controls, review, the local transcript editor. |
-| `DotScope`, `DotScopeView`, `VoiceSignal` | hex's dot field (below) and the loudness it shows (display only). |
+| `Dictation` | Controls capture, reads the journal, starts requests, saves and restores drafts and transcripts, observes the editor and handles copies. It checkpoints after each list of effects. |
+| `VoiceRecorder` | Allows one recording per process. It holds a semaphore until the listener saves the final audio and releases the microphone on every exit. |
+| `VoiceRecoveryFiles` | Writes the draft, audio journal and recent transcripts in order on one I/O thread. |
+| `VoiceClient` | Runs local and cloud requests on one worker. Cancelling a ticket stops queued work or interrupts the active call and prevents delivery. |
+| `SpeechModel` | Verifies downloads and loads the selected Hex recogniser through JNI. It cancels by job ID and frees the recogniser after each decode. |
+| `DictationRow` | Shows elapsed time, the dot grid, status and controls in the suggestion strip. |
+| `DictationPanel` | Shows recording controls and transcript review. `LocalKeyboard` edits the transcript without connecting to an app. |
+| `VoiceSignal`, `DotScope`, `DotScopeView` | Measure the display level and draw the dots. They leave the recorded audio unchanged. |
 
-Effects: `voice_record`, `voice_pause`, `voice_transcribe`, `voice_clean`,
-`voice_save`, `voice_cancel`, `voice_insert`, `voice_insert_check`,
-`copy_transcript`, `dictation` (the projection). Commands: `voice_result`
-(text, failed, empty, full, limit, silenced, saved), `voice_action` (the
-surface's actions, naming the draft), `voice_recent`, `voice_pause`,
-`voice_close`, `voice_show`, `voice_restore`, `voice_transcripts`,
-`voice_insert_observed`, `voice_insert_checked`, `voice_copy_result`.
+The `dictation` effect updates `KeyboardService.lastDictation` with the
+current state, problem and transcript. A new draft starts in the row
+with `open: false`. `KeyboardService.dictationFeedback` receives elapsed
+time and the level in dBFS for each 50 ms audio read.
 
-A new draft starts behind the keys (`open: false`): the row shows it, so a
-problem or a waiting transcript needs no notice. State, problem and
-transcript are the `dictation` projection (`KeyboardService.lastDictation`);
-elapsed time and the newest loudness (dBFS of each 50 ms read) arrive at
-`KeyboardService.dictationFeedback`.
+| Operation | Session effects | Android commands |
+|---|---|---|
+| Capture and processing | `voice_record`, `voice_pause`, `voice_transcribe`, `voice_clean`, `voice_save`, `voice_cancel` | `voice_result` reports `text`, `failed`, `empty`, `full`, `limit`, `silenced` or `saved`. |
+| Review and recovery | `dictation` | `voice_action`, `voice_recent`, `voice_pause`, `voice_close`, `voice_show`, `voice_restore`, `voice_transcripts` |
+| Insert and copy | `voice_insert`, `voice_insert_check`, `copy_transcript` | `voice_insert_observed`, `voice_insert_checked`, `voice_copy_result` |
 
-### The dot field's cost
+### Drawing the dots
 
-`DotScope` is pure arithmetic, ported from hex's `DotScopeSimulation` and
-its Metal shader: the room's level and the recent peak level the loudness
-(attack 0.04 s, peak release 3 s), an envelope (release 0.15 s) drives a
-critically damped spring, everything steps at 240 Hz, and a dot's light is
-its distance from each trace through precomputed tables, with a 0.6 s
-phosphor tail. `layout` computes the grid and every per-column and
-per-sample constant once per size; a frame allocates nothing and sorts the
-dots into 16 brightness steps, which `DotScopeView` draws with one
-`drawPoints` call each (round caps, one paint per step). Frames come from
-`postOnAnimation` (vsync) only while the view is shown and the scope moves;
-a pause or a failure settles (the braid holds still, the error colour fades in) and
-then asks for no more frames. Reduced motion (animator scale 0) draws the
-level without travel or breath. `DotScopeTest` measures the row's field
-(57 × 9 dots on the cover screen): 0 bytes allocated over 1,200 frames, and
-about 20 µs a frame (two 240 Hz steps and the frame) on the build host's
-JVM; expect a few times that on the phone, well under a 120 Hz frame.
+Hyvel ports Hex's iPhone `DotScope.swift` simulation and Metal shader.
+Two traces start in the centre and move outwards with the speaker's
+volume. During gaps in speech, the dots pulse every 5.5 seconds.
 
-## Privacy and durability
+`DotScope` adjusts the level against room noise and recent peaks. The
+attack takes 0.04 seconds and the peak release takes 3 seconds. An
+envelope with a 0.15-second release drives a critically damped spring at
+240 Hz. Each dot's brightness depends on its distance from the traces
+and fades over 0.6 seconds.
 
-- No recording, restore or recent transcript in private mode or a password
-  field; entering one cancels the draft. Turning voice off cancels the draft
-  and deletes the recent transcripts. Consent and the API key are in
-  settings; the key only reaches the Authorization header.
-- Saved: the frozen settings, transcripts, the destination metadata and the
-  audio, encrypted. Never saved: the API key, the field's text, cursor or
-  identity. Unreadable data is never overwritten: a draft waits for an
-  explicit discard, a transcript list is set aside.
-- A crash loses at most the last unsaved second of audio; transcripts are
-  saved before insertion; edits are saved right after.
+`DotScope.layout` precomputes the grid and lookup tables once per size.
+`DotScope` groups dots into 16 brightness levels. `DotScopeView` calls
+`drawPoints` once per level. It requests frames with `postOnAnimation`
+only while visible and moving. After a pause or failure, frame requests
+stop once the animation settles. With Android's animator scale at zero,
+the dots show volume without movement or pulsing.
+
+On the build host's JVM, `DotScopeTest` measured a 57 by 9 grid at about
+20 microseconds per frame and zero bytes allocated over 1,200 frames.
+Each frame included two simulation steps. Phone rendering still needs
+device measurements.
+
+## Privacy and recovery
+
+Private mode and password fields disable recording, draft recovery and
+recent dictations. Entering either cancels the draft.
+
+Hyvel encrypts the draft settings, destination metadata, audio journal
+and transcripts with AES-GCM under an Android Keystore key. Android
+excludes these files from backups. The draft expires after 24 hours.
+The files omit the API key, field text, cursor and field identity.
+Hyvel stores the provider key separately and uses it only in the
+Authorization header.
+
+Hyvel saves audio in one-second blocks. A crash can lose the last
+unsaved block. Hyvel saves transcript edits as you make them. If a
+draft is unreadable, Hyvel waits for you to discard it. It sets aside
+an unreadable transcript list.
 
 ## Tests and limits
 
 | Contract | Tests |
 |---|---|
-| Saved before insertion, kept until dismissed, never in private fields, gone when voice is off | `dictation_flow::a_transcript_is_saved_before_any_insertion_and_stays_recent_until_dismissed`; JVM `VoiceRecoveryFilesTest.recentTranscriptsAreKeptEncryptedAndAnUnreadableListIsSetAside` |
-| Text only into the intended field, once, after the editor applied it | `the_draft_is_kept_until_the_editor_applied_all_of_it_and_inserts_once`, `a_changed_or_lost_field_never_receives_the_text_unasked` |
-| Typing while recording; the result follows the cursor | `typing_continues_while_recording_and_the_result_follows_the_cursor` |
-| Pause, hide, resume and the length limit | `hiding_pauses_and_resuming_appends_to_the_same_audio_as_a_new_job` |
-| Every failure says why and keeps the draft; an empty capture is never sent | `every_failure_keeps_the_draft_says_why_and_offers_the_retry_that_fits`; JVM `VoiceClientTest.failuresAreNamedPlainly` |
-| Restart restores audio and every version without the mic or a paid replay | `a_restart_restores_every_version_without_opening_the_mic_or_paying_again`; JVM `VoiceRecoveryFilesTest` |
-| A cancel at any point never uploads; private fields and withdrawn consent stop the work | `a_cancel_at_any_point_a_private_field_and_withdrawn_consent_never_upload`; JVM `VoiceClientTest` |
-| Cleanup falls back to the saved original; nothing late replaces it | `a_failed_skipped_timed_out_or_late_cleanup_keeps_the_saved_original`; `voice_api::tests::*` |
-| The microphone is always released; silencing is reported | JVM `VoiceRecorderTest` |
-| Password fields never become cleanup metadata | JVM `VoiceContextTest` |
-| The dot field: quick attack, slower release, a spring without overshoot, settling (no frames) when paused, coral on failure, no allocation per frame | JVM `DotScopeTest` |
+| Local transcription never sends a cloud request, even on failure. Changing engines cancels the draft. | `typing_features::choosing_offline_is_not_cloud_consent_and_drafts_never_change_engine`, JVM `VoiceClientTest.offlineNeverRequestsCloudEvenOnFailureOrCleanup` |
+| Hyvel installs only complete, verified downloads. | JVM `SpeechModelTest.onlyCompleteVerifiedWeightsBecomeAvailable` |
+| Hyvel saves transcripts before insertion, hides them in private fields and deletes them when voice input is off. | `dictation_flow::a_transcript_is_saved_before_any_insertion_and_stays_recent_until_dismissed`, JVM `VoiceRecoveryFilesTest.recentTranscriptsAreKeptEncryptedAndAnUnreadableListIsSetAside` |
+| Hyvel inserts text once and checks that the editor accepted it. | `the_draft_is_kept_until_the_editor_applied_all_of_it_and_inserts_once`, `a_changed_or_lost_field_never_receives_the_text_unasked` |
+| You can type while recording. The transcript follows the cursor. | `typing_continues_while_recording_and_the_result_follows_the_cursor` |
+| Hiding the keyboard pauses capture. Resuming adds to the same recording. | `hiding_pauses_and_resuming_appends_to_the_same_audio_as_a_new_job` |
+| Hyvel keeps the draft after errors and skips empty uploads. | `every_failure_keeps_the_draft_says_why_and_offers_the_retry_that_fits`, JVM `VoiceClientTest.failuresAreNamedPlainly` |
+| Restarting restores the draft without reopening the microphone or repeating a request. | `a_restart_restores_every_version_without_opening_the_mic_or_paying_again`, JVM `VoiceRecoveryFilesTest` |
+| Cancelling, entering a private field or withdrawing consent stops pending work. | `a_cancel_at_any_point_a_private_field_and_withdrawn_consent_never_upload`, JVM `VoiceClientTest` |
+| Hyvel keeps the original if cleanup fails, times out or arrives late. | `a_failed_skipped_timed_out_or_late_cleanup_keeps_the_saved_original`, `voice_api::tests::*` |
+| Hyvel releases the microphone and reports when Android silences it. | JVM `VoiceRecorderTest` |
+| Hyvel excludes password fields from cleanup metadata. | JVM `VoiceContextTest` |
+| The grid responds to speech, settles without overshoot, stops requesting frames when idle and allocates nothing per frame. | JVM `DotScopeTest` |
 
-The tests drive the real session against a synthetic editor and the JVM
-classes against fake microphones and transports. None of this runs an
-`InputConnection`, the IME window, a microphone, Android's audio policy, the
-Keystore or a provider, or draws the dot field: its look needs the phone.
+The Rust tests use a synthetic editor. The JVM tests use fake microphones
+and transports. They cannot verify Android's editor connection, keyboard
+window, microphone policy, Keystore, provider responses or drawing.
 
 ## Phone checklist
 
-1. Record, Pause, Resume, Stop from the dictation row: one transcript,
-   inserted at the cursor. The dots follow your voice and breathe in pauses.
-2. Record, type a few words on the keys meanwhile, stop with ■: the text
-   lands after what you typed.
-3. Record, hide the keyboard, reopen: paused draft; Resume adds to it.
-4. Record ten seconds, force-stop Hyvel, reopen in a text field: paused
-   draft with the audio; Finish transcribes it once.
-5. Clean up on and off: on shows Cleaned (Original selectable); Skip cleanup
-   uses the original.
-6. Start in one field, switch to another before it finishes: the transcript
-   waits for review; Insert puts it into the field you are in, Copy works
-   anywhere.
-
-7. Copy text, dictate, then copy something else. Open the clipboard and
-   check that Recent shows the last copy, the dictation and the first copy
-   in that order. Check Voice from the panel and from the dictation row.
-   Tap a transcript to insert it again, Copy to copy it, × to dismiss it.
-8. A private or password field: the voice button refuses; recent dictations
-   are hidden.
-9. During a Discord call, dictate: expect "The system gave the microphone to
-   another app…" (or real audio, if One UI allows it) and say which.
-10. Airplane mode, dictate: "Couldn't transcribe: no network connection." with
-    Retry; Retry after reconnecting transcribes the same audio.
+1. Select Whisper Tiny and enable airplane mode. Record a sentence, pause,
+   resume and stop. Check that the transcript appears once at the cursor.
+   Repeat with each downloaded model. Use English for Parakeet.
+2. Change the theme. Check the dot colours while recording, transcribing
+   and reporting an error. Check that the dots follow your voice.
+3. Type while recording. Stop and check that the transcript follows the
+   text you typed.
+4. Hide the keyboard and reopen it. Check that the draft is paused.
+   Resume and check that the new audio follows the first recording.
+5. Record ten seconds, force-stop Hyvel and reopen a text field. Finish
+   the restored draft. Check that it waits for review.
+6. Switch fields during transcription. Check that **Insert** writes to
+   the field you choose and that **Copy** works.
+7. With clipboard history on, copy text, dictate and copy something else.
+   Check **Recent** for the last copy, the dictation and the first copy,
+   in that order. Open **Voice** from the panel and the dictation row.
+   Insert, copy and dismiss a transcript.
+8. Open a private or password field. Check that recording and recent
+   dictations are unavailable.
+9. During a Discord call, try dictation. Record whether Android silences
+   the microphone and whether Hyvel reports it within a second.
+10. If you have enabled cloud dictation, try a short test in airplane
+    mode. Check for a connection error. Reconnect and tap **Retry** to
+    transcribe the same audio. Check **Clean up** on and off, then check
+    that **Skip** uses the original transcript.

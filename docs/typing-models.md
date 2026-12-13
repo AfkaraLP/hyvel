@@ -1,11 +1,45 @@
-# Typing models (HXTM)
+# Typing models
 
-`android/app/src/main/assets/typing/` holds word models in Hex's HXTM v3
-format (anomalyco/hex, MIT): sorted lower-case spellings with a cost per
-word and the informative word pairs, read in place from the file by Hex's
-`TypingModel.kt` and its decoder. `SHA256SUMS` lists every file there.
-The typing core (`crates/core/src/typing`) reads them in place: taps,
-swipes, next words and the language guess.
+## Choose your languages
+
+In **Typing**, choose one or two languages. Hyvel supports English,
+French, German, Italian, Norwegian Bokmål, Portuguese, Spanish and
+Swedish. To use one language, set **Second language** to **None**.
+
+With **Both, automatically**, recent words determine how much weight each
+language gets. Tap the globe to cycle through automatic mode and each
+language on its own. With one language, the globe opens **Typing**.
+
+Fresh installs use the phone's language plus English. If the phone uses
+English or an unsupported language, Hyvel starts with English alone.
+Upgrades preserve the existing language pair and starting mode.
+
+## How Hyvel loads the models
+
+The APK includes all eight packs in `android/app/src/main/assets/typing/`.
+`EngineData` checks each file against `SHA256SUMS` when it unpacks the
+files into a versioned directory that Android excludes from backups.
+A worker loads only the selected models and publishes them together with
+the data for language detection.
+
+Each model uses Hex's HXTM v3 format. It stores sorted lowercase words,
+their costs and the costs of selected word pairs. The Rust code in
+`crates/core/src/typing` reads these files in place for taps, swipes,
+next-word suggestions and language detection.
+
+## Model sources and coverage
+
+The [typing gate](typing-gate.md) measures sentence accuracy for English
+and Swedish. The other six languages have smoke tests. Hyvel does not
+yet apply Hex's French and Italian elision rules.
+
+[Hex Android at 6019293e](https://github.com/anomalyco/hex/tree/6019293ef704560bc7084c242cd75e63eba5f10b/android/app/src/main/assets/typing)
+supplies the `de`, `es`, `fr`, `it`, `nb` and `pt` packs. The models,
+validity lists and available capitalisation lists match that revision's
+SHA-256 manifest. The starter words come from `TypingWord.kt` at the
+same revision. See the [model credits](../licenses/hex/model-credits.txt).
+
+The English and Swedish files have separate sources.
 
 | File | Words | Pairs | Bytes | From |
 |---|---:|---:|---:|---|
@@ -14,30 +48,10 @@ swipes, next words and the language guess.
 | `sv.hextm` | 100,000 | 362,468 | 3,599,997 | built here |
 | `sv.valid` | 65,558 | | 1,019,685 | built here |
 
-The English files and their digests are Hex's: each matched Hex's own
-`SHA256SUMS` when copied. `never-suggest.tsv` (the offensive-word filter
-every layout shares) is not in Hex's list; `TypingModel.asset` opens it for
-every language, so it is copied too (SHA-256 `aa8c4d80…7406`). Hex's data
-credits (Google Books Ngram v3, SCOWL, the Leipzig Corpora Collection,
-LDNOOBW) are in `NOTICES.txt` (`tools/licenses/gen.py`).
-
-## Language selection
-
-**Typing** lets you select one or two languages. In automatic mode the
-language evidence favours the first or second pack according to recent
-words. The globe cycles between both together and each individually. With
-only one language it opens Typing. On a fresh install Hyvel uses the
-phone language when supported and English. Existing settings keep their
-English and Swedish pair and starting mode.
-
-German (`de`), Spanish (`es`), French (`fr`), Italian (`it`), Norwegian
-Bokmål (`nb`) and Portuguese (`pt`) come from [Hex Android at 6019293e](https://github.com/anomalyco/hex/tree/6019293ef704560bc7084c242cd75e63eba5f10b/android/app/src/main/assets/typing).
-Each model, validity list and available capitalisation list matches that
-revision's SHA-256 manifest. The common starter words are from the same
-revision of `TypingWord.kt`. See [credits](../licenses/hex/model-credits.txt).
-Only English and Swedish have sentence-level accuracy baselines. Additional
-language-specific rules such as Hex's French and Italian elision handling
-are outside this port.
+The English files match Hex's `SHA256SUMS`. Hex omits the shared filter
+`never-suggest.tsv` from its manifest. Hyvel uses Hex's copy with SHA-256
+`aa8c4d80…7406` for all languages. The notices in `NOTICES.txt` credit
+Google Books Ngram v3, SCOWL, the Leipzig Corpora Collection and LDNOOBW.
 
 ## The Swedish model
 
@@ -79,13 +93,8 @@ are outside this port.
   stored pair is ten times as common. Hex reads a listed word at its cost
   instead of an unknown word's 22 nats.
 
-Android verifies the packaged files under a versioned no-backup directory.
-The IO worker loads only the selected models, then publishes them and
-their evidence together. The same models serve taps and swipes.
-
-No `sv.capitals` or `sv.spellings`: the reader treats both as optional, so
-Swedish names typed in lower case stay lower case until a capitals list is
-built.
+Swedish has no `sv.capitals` or `sv.spellings` file. Both are optional.
+Without a capitals list, Swedish names typed in lowercase stay lowercase.
 
 ## Format checks
 
