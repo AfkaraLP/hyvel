@@ -390,58 +390,61 @@ fn delete_types_as_it_lifts_unless_it_moved_32_dp_left() {
 }
 
 #[test]
-fn held_delete_pauses_at_the_boundary_then_removes_words_at_a_steady_pace() {
-    let mut h = field("one two three");
-    let (x, y) = super::centre(&h.s, "Backspace");
-    let mut fx = ev(&mut h, MotionAction::Down, 0, (x, y), 1000);
-    let (mut t, mut delays, mut deleted, mut ticks) = (1000, Vec::new(), Vec::new(), 0);
-    for _ in 0..9 {
+fn held_delete_keeps_typing_speed_through_short_words_until_the_first_eligible_boundary() {
+    let tail = "three four five six seven eight nine";
+    let mut h = field(&format!("one two {tail}"));
+    let at = super::centre(&h.s, "Backspace");
+    let mut t = 1000;
+    let mut fx = ev(&mut h, MotionAction::Down, 0, at, t);
+    // The two-second threshold falls inside "three". Finish it letter by letter.
+    for i in 0..tail.len() {
         let (delay, next) = fire(&mut h, &fx, t);
-        t += u64::from(delay);
-        delays.push(delay);
-        // Backspacing into a word adopts it: its characters go from the
-        // composing word; a whole word is deleted before the cursor.
-        match edits(&next).as_slice() {
-            [Effect::DeleteBefore { utf16 }] => deleted.push(utf16.0),
-            [] => {}
-            _ => deleted.push(1),
-        }
-        ticks += haptics(&next)
-            .iter()
-            .filter(|k| **k == HapticKind::Tick)
-            .count();
-        fx = next;
+        assert_eq!(delay, if i == 0 { 400 } else { 50 }, "letter {i}");
+        assert!(!edits(&next).is_empty());
+        assert!(!haptics(&next).contains(&HapticKind::Tick));
+        (t, fx) = (t + u64::from(delay), next);
     }
-    // "three" a character at a time, then "two " and "one " whole.
-    assert_eq!(delays, [400, 50, 50, 50, 50, 1400, 500, 500, 500]);
-    assert_eq!(deleted, [1, 1, 1, 1, 1, 4, 4]);
-    assert_eq!(ticks, 2, "a tick per word");
-    let fx = ev(&mut h, MotionAction::Up, 0, (x, y), t);
+    // One extra 150 ms to lift, then three words per second.
+    for expected in [200, 333] {
+        let (delay, next) = fire(&mut h, &fx, t);
+        assert_eq!(delay, expected);
+        assert_eq!(edits(&next), [Effect::DeleteBefore { utf16: Utf16(4) }]);
+        assert_eq!(haptics(&next), [HapticKind::Tick]);
+        (t, fx) = (t + u64::from(delay), next);
+    }
+    let fx = ev(&mut h, MotionAction::Up, 0, at, t);
     assert!(edits(&fx).is_empty(), "the lift adds no delete");
     assert_eq!(h.s.pending_timers(), 0, "the repeat stops at the lift");
 }
 
-/// Settings › Hold delay and Delete speed: a menu opens at the hold delay,
-/// Delete repeats 100 ms later at its speed, but whole words wait even at 40 letters/s.
 #[test]
-fn the_hold_delay_and_delete_speed_settings_time_held_keys() {
-    let mut h = field("one two three");
-    let mut cfg = crate::config::Config::default_config();
-    (cfg.hold_ms, cfg.delete_rate, cfg.word_delete_ms) = (200, 40, 1500);
+fn hold_delay_letter_speed_word_pause_and_word_speed_are_independent() {
+    let tail = "three four five six seven eight";
+    let mut h = field(&format!("one two {tail}"));
+    let mut cfg = Config::default_config();
+    (cfg.hold_ms, cfg.delete_rate, cfg.word_delete_ms) = (200, 40, 1000);
+    (cfg.word_pause_ms, cfg.word_delete_rate) = (0, 4);
     h.s.set_config(cfg);
     let (e, delete) = (super::centre(&h.s, "e"), super::centre(&h.s, "Backspace"));
     let fx = ev(&mut h, MotionAction::Down, 0, e, 1000);
     assert_eq!(fire(&mut h, &fx, 1000).0, 200);
     ev(&mut h, MotionAction::Up, 0, e, 1300);
-    let mut fx = ev(&mut h, MotionAction::Down, 0, delete, 2000);
-    let (mut t, mut delays) = (2000, Vec::new());
-    for _ in 0..8 {
+    let mut t = 2000;
+    let mut fx = ev(&mut h, MotionAction::Down, 0, delete, t);
+    // The hold menu added "|" after the tail. The first word needs no extra pause.
+    for i in 0..tail.len() + 3 {
         let (delay, next) = fire(&mut h, &fx, t);
+        let expected = if i == 0 {
+            300
+        } else if i == tail.len() + 2 {
+            250
+        } else {
+            25
+        };
+        assert_eq!(delay, expected, "repeat {i}");
+        assert_eq!(haptics(&next).contains(&HapticKind::Tick), i > tail.len());
         (t, fx) = (t + u64::from(delay), next);
-        delays.push(delay);
     }
-    // "three" and the menu's "|" a character at a time, then "two " whole.
-    assert_eq!(delays, [300, 25, 25, 25, 25, 25, 1075, 400]);
 }
 
 #[test]
@@ -473,12 +476,15 @@ fn a_held_delete_deletes_an_emoji_whole() {
 fn the_dataset_records_a_delete_slide_and_held_word_deletes_as_such() {
     use crate::dataset::{Body, EditOp, Outcome, Via};
     let mut h = field("hello big world");
+    let mut cfg = Config::default_config();
+    (cfg.delete_rate, cfg.word_delete_ms) = (5, 1000);
+    h.s.set_config(cfg);
     h.s.dataset_configure(Some("run".into()));
     let (x, y) = super::centre(&h.s, "Backspace");
     ev(&mut h, MotionAction::Down, 0, (x, y), 1000);
     ev(&mut h, MotionAction::Move, 0, (x - 60.0 * DP, y), 1100);
     ev(&mut h, MotionAction::Up, 0, (x - 60.0 * DP, y), 1200);
-    // Held: "big " goes whole once "hello " ... the last word is gone.
+    // The fourth character reaches the one-second threshold exactly.
     let mut fx = ev(&mut h, MotionAction::Down, 1, (x, y), 3000);
     let mut t = 3000;
     for _ in 0..6 {

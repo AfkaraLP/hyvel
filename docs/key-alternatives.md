@@ -28,11 +28,19 @@ strength for **Phone default**. Hyvel's three styles have a strength
 slider. You can adjust release ticks, gesture feedback, key sounds and
 hold delay separately.
 
-Hold Backspace to delete letters at the speed you choose. Hyvel pauses
-at a word boundary before deleting whole words. **Switch to whole words**
-sets the earliest switch, measured from the start of the hold. The
-default is 2 seconds. Choose 1.5, 3 or 4 seconds, or **Never**. You can
-always slide left to select words and lift to delete them.
+Hold Backspace to delete letters. Short words no longer interrupt the
+repeat. By default, Hyvel deletes 20 letters per second. After two seconds
+it finishes the current word, gives you an extra 150 ms to lift, then
+deletes three words per second.
+
+- **Letter speed** and **Word speed** work independently.
+- **Switch to whole words** sets the earliest switch. Choose 1, 1.5, 2,
+  3 or 4 seconds, or **Never** to keep deleting letters.
+- **Extra pause before first word** adds up to 500 ms at the switch.
+  Choose **None** to continue on the next repeat.
+
+You can always slide left on Backspace to select words and lift to delete
+them. Test your settings in **Try keys**.
 
 ## Sources
 

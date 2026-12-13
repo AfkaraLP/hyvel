@@ -67,12 +67,16 @@ pub struct Config {
     pub cursor_speed: u32,
     /// Earliest time held Backspace can delete words. Zero keeps deleting letters.
     pub word_delete_ms: u32,
+    /// Extra time to lift before the first whole word, in milliseconds.
+    pub word_pause_ms: u32,
+    /// Whole words per second after the switch.
+    pub word_delete_rate: u32,
     /// Key clicks, which follow the phone's touch-sound setting.
     pub key_sound: bool,
     /// How long a key is held before its menu opens (ms); Delete and the
     /// arrows start repeating 100 ms later.
     pub hold_ms: u32,
-    /// Held Delete's characters a second; its whole words keep pace.
+    /// Characters per second while holding Backspace.
     pub delete_rate: u32,
     /// Digits above the letters.
     pub number_row: bool,
@@ -120,6 +124,8 @@ impl Default for Config {
             gesture_ticks: true,
             cursor_speed: 100,
             word_delete_ms: 2000,
+            word_pause_ms: 150,
+            word_delete_rate: 3,
             key_sound: true,
             hold_ms: 300,
             delete_rate: 20,
@@ -335,6 +341,8 @@ impl Config {
         if self.word_delete_ms != 0 {
             self.word_delete_ms = self.word_delete_ms.clamp(1000, 4000);
         }
+        self.word_pause_ms = self.word_pause_ms.min(500);
+        self.word_delete_rate = self.word_delete_rate.clamp(1, 6);
         // Old settings expressed Off with zero strength.
         if self.haptics == 0 {
             self.vibration_style = Vibration::Off;
