@@ -290,3 +290,60 @@ fn the_number_row_switch_moves_the_digits_not_the_keys() {
         }
     }
 }
+
+#[test]
+fn alternate_keyboards_keep_every_letter_and_their_shortcuts_on_both_sizes() {
+    for arrangement in crate::layouts::ARRANGEMENTS {
+        for split in [true, false] {
+            for number_row in [true, false] {
+                let mut cfg = Config {
+                    arrangement: arrangement.into(),
+                    number_row,
+                    ..Default::default()
+                };
+                for (id, value) in [("base:q", "=>"), ("sym:@", "::"), ("sym2:£", "&&")] {
+                    cfg.shortcuts.insert(id.into(), value.into());
+                }
+                let cfg = Config::parse(&cfg.to_json()).unwrap();
+                let layers = crate::layouts::configured(&cfg, split);
+                let keys = |i: usize| layers[i].rows.iter().flatten();
+                for c in 'a'..='z' {
+                    assert!(
+                        keys(0).any(|k| k.tap.label() == c.to_string()),
+                        "{arrangement} missing {c}"
+                    );
+                }
+                if arrangement == "workman" || arrangement == "dvorak" {
+                    let top: String = layers[0].rows[usize::from(number_row)]
+                        .iter()
+                        .map(|k| k.tap.label())
+                        .collect();
+                    assert_eq!(
+                        top,
+                        if arrangement == "workman" {
+                            "qdrwbjfup;"
+                        } else {
+                            "',.pyfgcrl"
+                        }
+                    );
+                }
+                assert!(keys(0).any(|k| k.tap.label() == "q" && k.alts[0].label() == "=>"));
+                for (page, tap, hold) in [(1, "::", "@"), (2, "&&", "£")] {
+                    assert!(keys(page).any(|k| k.tap.label() == tap && k.alts[0].label() == hold));
+                }
+                assert!(keys(0).any(|k| k.tap == Action::Backspace));
+                assert!(
+                    keys(0).any(|k| k.tap.label() == "c"
+                        && k.alts.contains(&Action::parse("copy").unwrap()))
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn only_punctuation_can_be_bound_to_a_shortcut() {
+    let c = Config::parse(r#"{"shortcuts":{"base:a":"paste","base:b":"ABC","base:e":"{}","sym:@":"\n","base:z":"123","base:k":"&&&&"}}"#).unwrap();
+    assert_eq!(c.shortcuts.len(), 1);
+    assert_eq!(c.shortcuts["base:e"], "{}");
+}

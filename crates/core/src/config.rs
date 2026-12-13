@@ -5,6 +5,8 @@
 
 use serde::{Deserialize, Serialize};
 
+const DEFAULT_HAPTICS: u32 = 25;
+
 /// Maximum size of the user's cleanup instructions (Unicode characters).
 pub const MAX_CLEANUP_PROMPT_CHARS: usize = 8192;
 /// Version of the cloud-voice disclosure; a newer one asks again.
@@ -33,8 +35,14 @@ pub const THEMES: &[&str] = &[
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
-    /// auto | en | sv
+    /// Starting mode, plus the ordered pair the globe key cycles through.
     pub language: String,
+    pub primary: String,
+    pub secondary: String,
+    pub arrangement: String,
+    /// First hold by letter, or tap by original symbol on each symbol page.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub shortcuts: std::collections::BTreeMap<String, String>,
     /// Conservative: an unknown word with one clear correction; backspace
     /// right after restores what was typed.
     pub autocorrect: bool,
@@ -52,9 +60,13 @@ pub struct Config {
     pub clipboard_history: bool,
     /// Vibration strength in percent; 0 is off.
     pub haptics: u32,
-    /// hyvel (a tuned click on press, a tick on release) | phone (the
-    /// phone's own keyboard vibration: Samsung's on One UI).
-    pub vibration_style: String,
+    pub vibration_style: Vibration,
+    pub release_tick: bool,
+    pub gesture_ticks: bool,
+    /// Cursor drag speed as a percentage of the original 12.6 dp per step.
+    pub cursor_speed: u32,
+    /// Earliest time held Backspace can delete words. Zero keeps deleting letters.
+    pub word_delete_ms: u32,
     /// Key clicks, which follow the phone's touch-sound setting.
     pub key_sound: bool,
     /// How long a key is held before its menu opens (ms); Delete and the
@@ -72,22 +84,42 @@ pub struct Config {
     pub theme: String,
     /// What differs from the preset (Theme.java's keys, values as text);
     /// the host ignores what it does not know.
+    #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
     pub theme_custom: serde_json::Map<String, serde_json::Value>,
     pub voice: Voice,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Vibration {
+    Off,
+    Phone,
+    Soft,
+    Deep,
+    #[serde(other)]
+    Hyvel,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Config {
             language: "auto".into(),
+            primary: "en".into(),
+            arrangement: "qwerty".into(),
+            shortcuts: Default::default(),
+            secondary: "sv".into(),
             autocorrect: true,
             swipe: true,
             learn_touch: true,
             fast_taps: false,
             learn_words: true,
             clipboard_history: false,
-            haptics: 25,
-            vibration_style: "hyvel".into(),
+            haptics: DEFAULT_HAPTICS,
+            vibration_style: Vibration::Hyvel,
+            release_tick: true,
+            gesture_ticks: true,
+            cursor_speed: 100,
+            word_delete_ms: 2000,
             key_sound: true,
             hold_ms: 300,
             delete_rate: 20,
@@ -101,40 +133,73 @@ impl Default for Config {
     }
 }
 
-/// Cloud dictation's options, all on the settings screen: the provider,
+/// Dictation options, all on the settings screen: the provider,
 /// models, language, clean-up (and its speed) and its prompt. Lengths and
 /// deadlines are constants (`voice_api`).
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
-#[serde(default)]
 pub struct Voice {
+    /// Old settings were always cloud. Fresh Android installs select Tiny.
+    #[serde(default = "default_engine")]
+    pub engine: String,
+    #[serde(default)]
     pub enabled: bool,
     /// Version of the provider disclosure the user accepted (0 = none).
+    #[serde(default)]
     pub consent_version: u32,
+    #[serde(default = "default_endpoint")]
     pub endpoint: String,
+    #[serde(default = "default_model")]
     pub model: String,
     /// literal | clean. Cleanup is an additional text request to the same endpoint.
+    #[serde(default = "default_mode")]
     pub mode: String,
+    #[serde(default = "default_cleanup_model")]
     pub cleanup_model: String,
     /// auto inherits the provider project tier; fast opts direct OpenAI Luna into Fast mode.
+    #[serde(default = "automatic")]
     pub cleanup_service_tier: String,
     /// Empty uses the built-in prompt; a custom prompt replaces its editing guidance.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    #[serde(default)]
     pub cleanup_prompt: String,
-    /// auto | en | sv | en_sv; independent of the typing language.
+    /// Whisper or provider language, independent of the typing language.
+    #[serde(default = "automatic")]
     pub languages: String,
+}
+
+// Field defaults avoid allocating every provider string when it is already present.
+fn default_engine() -> String {
+    "cloud".into()
+}
+fn default_endpoint() -> String {
+    "https://api.openai.com/v1".into()
+}
+fn default_model() -> String {
+    "gpt-transcribe".into()
+}
+fn default_mode() -> String {
+    "literal".into()
+}
+fn default_cleanup_model() -> String {
+    "gpt-6-luna".into()
+}
+fn automatic() -> String {
+    "auto".into()
 }
 
 impl Default for Voice {
     fn default() -> Self {
         Voice {
+            engine: default_engine(),
             enabled: false,
             consent_version: 0,
-            endpoint: "https://api.openai.com/v1".into(),
-            model: "gpt-transcribe".into(),
-            mode: "literal".into(),
-            cleanup_model: "gpt-6-luna".into(),
-            cleanup_service_tier: "auto".into(),
+            endpoint: default_endpoint(),
+            model: default_model(),
+            mode: default_mode(),
+            cleanup_model: default_cleanup_model(),
+            cleanup_service_tier: automatic(),
             cleanup_prompt: String::new(),
-            languages: "auto".into(),
+            languages: automatic(),
         }
     }
 }
@@ -161,14 +226,15 @@ impl Voice {
             .or_else(|| model("cleanup_model", &self.cleanup_model))
             .or_else(|| choice("mode", &self.mode, &["literal", "clean"]))
             .or_else(|| choice("cleanup_service_tier", &self.cleanup_service_tier, &["auto", "fast"]))
-            .or_else(|| choice("languages", &self.languages, &["auto", "en", "sv", "en_sv"]))
+            .or_else(|| choice("engine", &self.engine, &["cloud", "tiny", "whisper", "parakeet"]))
+            .or_else(|| choice("languages", &self.languages, &["auto", "en", "sv", "en_sv", "de", "fr", "it", "es", "pt", "no", "da", "fi", "nl", "pl", "ja", "zh", "ko", "hi", "ar", "ru", "uk", "tr"]))
             .or_else(|| {
                 (!valid_multiline(&self.cleanup_prompt, MAX_CLEANUP_PROMPT_CHARS)).then(|| {
                     format!("voice.cleanup_prompt: at most {MAX_CLEANUP_PROMPT_CHARS} characters; no control characters except line breaks and tabs")
                 })
             })
             .or_else(|| {
-                (self.enabled && self.consent_version < VOICE_CONSENT_VERSION)
+                (self.enabled && self.engine == "cloud" && self.consent_version < VOICE_CONSENT_VERSION)
                     .then(|| "voice.enabled: turn voice input on in settings to accept the disclosure".into())
             })
     }
@@ -177,7 +243,7 @@ impl Voice {
 /// Endpoint policy: HTTPS, or plain HTTP only to loopback (local testing).
 /// No credentials, query or fragment in the URL. Returns the normalised
 /// base without a trailing slash.
-pub fn normalize_endpoint(s: &str) -> Result<String, String> {
+pub fn normalize_endpoint(s: &str) -> Result<&str, String> {
     let s = s.trim().trim_end_matches('/');
     let (scheme, rest) = s
         .split_once("://")
@@ -203,7 +269,7 @@ pub fn normalize_endpoint(s: &str) -> Result<String, String> {
     if rest.split('/').skip(1).any(|seg| seg == ".." || seg == ".") {
         return Err("endpoint path must not contain dot segments".into());
     }
-    Ok(format!("{scheme}://{rest}"))
+    Ok(s)
 }
 
 pub(crate) fn valid_multiline(s: &str, max_chars: usize) -> bool {
@@ -230,24 +296,50 @@ impl Config {
     }
 
     fn sanitize(&mut self) {
-        let d = Config::default();
         let keep = |v: &mut String, options: &[&str], default: &str| {
             if !options.contains(&v.as_str()) {
                 *v = default.into();
             }
         };
-        keep(&mut self.language, &["auto", "en", "sv"], &d.language);
-        keep(&mut self.theme, THEMES, &d.theme);
+        keep(
+            &mut self.arrangement,
+            &crate::layouts::ARRANGEMENTS,
+            "qwerty",
+        );
+        self.shortcuts
+            .retain(|key, text| crate::layouts::valid_shortcut(key, text));
+        keep(&mut self.primary, &crate::typing::LANGUAGES, "en");
+        keep(&mut self.secondary, &crate::typing::LANGUAGES, "");
+        if self.secondary == self.primary {
+            self.secondary.clear();
+        }
+        if self.secondary.is_empty() {
+            self.language.clone_from(&self.primary);
+        } else if self.language != "auto" {
+            keep(
+                &mut self.language,
+                &[&self.primary, &self.secondary],
+                "auto",
+            );
+        }
+        keep(&mut self.theme, THEMES, "auto");
         self.theme_custom
             .retain(|k, v| k.len() <= 16 && v.as_str().is_some_and(|v| v.len() <= 8));
         if self.theme_custom.len() > 16 {
             self.theme_custom.clear();
         }
-        keep(
-            &mut self.vibration_style,
-            &["hyvel", "phone"],
-            &d.vibration_style,
-        );
+        if self.voice.engine != "cloud" {
+            self.voice.consent_version = 0;
+        }
+        self.cursor_speed = self.cursor_speed.clamp(50, 200);
+        if self.word_delete_ms != 0 {
+            self.word_delete_ms = self.word_delete_ms.clamp(1000, 4000);
+        }
+        // Old settings expressed Off with zero strength.
+        if self.haptics == 0 {
+            self.vibration_style = Vibration::Off;
+            self.haptics = DEFAULT_HAPTICS;
+        }
         self.haptics = self.haptics.min(100);
         self.hold_ms = self.hold_ms.clamp(HOLD_MS.0, HOLD_MS.1);
         self.delete_rate = self.delete_rate.clamp(DELETE_RATE.0, DELETE_RATE.1);
@@ -262,7 +354,11 @@ impl Config {
     /// Accept (or withdraw) the cloud voice disclosure: voice input on or off.
     pub fn with_voice_consent(&self, accepted: bool) -> Config {
         let mut c = self.clone();
-        c.voice.consent_version = if accepted { VOICE_CONSENT_VERSION } else { 0 };
+        c.voice.consent_version = if accepted && c.voice.engine == "cloud" {
+            VOICE_CONSENT_VERSION
+        } else {
+            0
+        };
         c.voice.enabled = accepted;
         c
     }
@@ -361,7 +457,7 @@ mod tests {
                 .enabled
         );
         assert_eq!(
-            normalize_endpoint("https://example.com/v1/").as_deref(),
+            normalize_endpoint("https://example.com/v1/"),
             Ok("https://example.com/v1")
         );
         assert!(normalize_endpoint("http://localhost:8080/v1").is_ok());

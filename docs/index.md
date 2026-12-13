@@ -23,7 +23,7 @@
 - [Personal typing dataset: recording, the self-describing export and conversion](personal-dataset.md)
 - [Swipe typing: gesture, hex's decoder, threads and accuracy](swipe-typing.md)
 - [Auto-correct: the typing core, where it applies and what it may replace](autocorrect.md)
-- [Typing models: Hex's HXTM format, the English and Swedish models](typing-models.md)
+- [Typing models: eight language packs and Hex's HXTM format](typing-models.md)
 - [Typing quality gate: held-out sentences, thresholds and the baseline](typing-gate.md)
 
 `mise run docs:api` builds the Rust API reference under `target/doc`.

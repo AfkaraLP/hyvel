@@ -1050,7 +1050,7 @@ pub struct SwipeQuery {
     pub before: String,
     pub mode: LangMode,
     /// −1 (English) … +1 (Swedish), the session's language evidence.
-    pub sv_bias: f32,
+    pub second_bias: f32,
     /// A preview while the finger is still moving.
     pub live: bool,
 }
@@ -1097,7 +1097,7 @@ pub fn read_scored(
     limit: usize,
 ) -> Read {
     let mut langs = languages.clone();
-    langs.weigh(&weights_for(q.mode, q.sv_bias));
+    langs.weigh(&weights_for(q.mode, q.second_bias));
     let path: Vec<(f64, f64)> = q
         .path
         .iter()

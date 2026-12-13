@@ -29,6 +29,7 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -50,18 +51,20 @@ public final class SettingsActivity extends Activity {
 
     private enum Page {
         HOME("Hyvel"), TYPING("Typing"), LAYOUT("Layout"), FEEL("Key feel"), VOICE("Dictation"),
-        CLIPS("Clipboard"), LOG("Typing log"), ABOUT("About"), THEME("Theme"), EDIT("Customize theme");
+        CLIPS("Clipboard"), LOG("Typing log"), ABOUT("About"), THEME("Theme"), EDIT("Customize theme"), KEYS("Symbol shortcuts");
         final String title;
         Page(String title) { this.title = title; }
     }
 
     private Page page;
+    private String layer = "base";
     private boolean wide, enabled = true;
     private UserSettings settings;
     private Theme theme;
     private LinearLayout root, detail, content, menu;
     private ScrollView index, scroll;
     private LocalKeyboard preview;
+    private TextView sample;
     private android.window.OnBackInvokedCallback back;
     private TextView status;
     private final Runnable clearStatus = () -> status("");
@@ -71,6 +74,7 @@ public final class SettingsActivity extends Activity {
         super.onCreate(saved);
         if (getActionBar() != null) getActionBar().hide();
         getWindow().setDecorFitsSystemWindows(false);
+        if (saved != null) layer = saved.getString("layer", "base");
         settings = new UserSettings(new ConfigStore(this));
         AppData.get(this).ensureLoaded();
         android.content.res.Configuration config = getResources().getConfiguration();
@@ -107,6 +111,7 @@ public final class SettingsActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putString("section", page.name());
+        out.putString("layer", layer);
         out.putInt("scroll", scroll.getScrollY());
     }
 
@@ -114,7 +119,7 @@ public final class SettingsActivity extends Activity {
         return switch (page) {
             case HOME -> null;
             case EDIT -> Page.THEME;
-            case THEME -> Page.LAYOUT;
+            case KEYS, THEME -> Page.LAYOUT;
             default -> wide ? null : Page.HOME;
         };
     }
@@ -167,6 +172,7 @@ public final class SettingsActivity extends Activity {
         if (s == null) return Page.HOME;
         if (s.startsWith("voice") || s.equals("cleanup-prompt")) return Page.VOICE;
         return switch (s) {
+            case "typing" -> Page.TYPING;
             case "dataset" -> Page.LOG;
             case "clipboard-settings" -> Page.CLIPS;
             case "theme" -> Page.THEME;
@@ -186,7 +192,17 @@ public final class SettingsActivity extends Activity {
     private void set(String key, Object value, boolean rebuild) {
         String err = settings.set(key, value);
         if (err != null) status("Not saved: " + err);
+        if (err == null && (key.equals("primary") || key.equals("secondary"))) {
+            android.content.Context app = getApplicationContext();
+            AppData.get(app).io.execute(() -> EngineData.loadTyping(app));
+        }
         if (rebuild || err != null) rebuild();
+        if (err == null && (page == Page.FEEL || page == Page.KEYS || page == Page.LAYOUT)) {
+            if (preview != null) preview.session("set_config", "settings", settings.json());
+            if (key.equals("vibration_style") || key.equals("haptics") || key.equals("key_sound"))
+                new Haptics(this).play(root, "press", settings.integer("haptics"), settings.get("vibration_style"),
+                        settings.bool("key_sound"));
+        }
     }
 
     void rebuild() {
@@ -201,11 +217,7 @@ public final class SettingsActivity extends Activity {
                 | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         insets.setSystemBarsAppearance(theme.dark ? 0 : bars, bars);
         root.requestFocus(); // commit a focused text option before removing its view
-        if (preview != null && next != Page.EDIT) {
-            root.removeView(preview.view());
-            preview.dispose();
-            preview = null;
-        }
+        if (preview != null && page != next) hidePreview();
         if (wide) highlight(page, false);
         page = wide && next == Page.HOME ? Page.TYPING : next;
         if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -215,7 +227,7 @@ public final class SettingsActivity extends Activity {
             if (back != null) d.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, back);
         }
         root.setBackgroundColor(theme.page);
-        index.setVisibility(wide && page != Page.EDIT || page == Page.HOME ? View.VISIBLE : View.GONE);
+        index.setVisibility(wide && page != Page.EDIT && page != Page.KEYS || page == Page.HOME ? View.VISIBLE : View.GONE);
         if (index.getVisibility() == View.VISIBLE && menu.getChildCount() == 0) overview();
         if (wide) highlight(page, true);
         content.removeAllViews();
@@ -228,6 +240,7 @@ public final class SettingsActivity extends Activity {
         switch (page) {
             case TYPING -> typing(c);
             case LAYOUT -> layout(c);
+            case KEYS -> shortcuts(c);
             case FEEL -> feedback(c);
             case VOICE -> dictation(c);
             case LOG -> DatasetPage.build(this, theme, c);
@@ -248,6 +261,14 @@ public final class SettingsActivity extends Activity {
         title.setTextSize(section == Page.HOME ? 28 : 22);
         title.setPadding(Ui.dp(this, up ? 0 : section == Page.HOME ? 4 : 20), Ui.dp(this, 12), 0, Ui.dp(this, 12));
         bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        if (section == Page.FEEL || section == Page.KEYS || section == Page.LAYOUT) {
+            String label = preview == null ? "Try keys" : "Hide keys";
+            bar.addView(Ui.action(this, label, 15, theme.control, label, v -> {
+                if (preview == null) showPreview();
+                else hidePreview();
+                rebuild();
+            }));
+        }
         if (section == Page.HOME && enabled) bar.addView(Ui.action(this, "Choose keyboard", 14, theme.control,
                 "Choose keyboard", v -> getSystemService(InputMethodManager.class).showInputMethodPicker()));
         return bar;
@@ -279,15 +300,14 @@ public final class SettingsActivity extends Activity {
         }
         menu.addView(Ui.section(this, theme, "Keyboard"));
         LinearLayout c = card(menu);
-        String lang = switch (settings.get("language")) {
-            case "en" -> "English";
-            case "sv" -> "Swedish";
-            default -> "English and Swedish";
-        };
+        String lang = languageName(settings.get("primary"));
+        if (!settings.get("secondary").isEmpty()) lang += " and " + languageName(settings.get("secondary"));
         link(c, Page.TYPING, "globe", lang + ", corrections and swipe");
         link(c, Page.LAYOUT, "grid", "Size, split and theme");
         link(c, Page.FEEL, "clock", "Sound, vibration and backspace");
-        link(c, Page.VOICE, "mic", settings.bool("voice.enabled") ? "Cloud voice on" : "Cloud voice off");
+        link(c, Page.VOICE, "mic", settings.bool("voice.enabled")
+                ? (settings.get("voice.engine").equals("cloud") ? "Cloud voice on" : "On-device voice on")
+                : "On-device or cloud");
         menu.addView(Ui.section(this, theme, "Your data"));
         c = card(menu);
         c.addView(Ui.navRow(this, theme, "book", "Your words", "Learned, preferred and blocked words",
@@ -318,31 +338,24 @@ public final class SettingsActivity extends Activity {
         choice(card, title, settings.get(key), v -> set(key, v, true), null, pairs);
     }
 
-    /** Segmented single choice over `pairs` (value, name, value, name…); each segment is a radio-like button. */
+    /** A single row leaves long labels room. Android provides checked selection and keyboard focus. */
     private void choice(LinearLayout card, String title, String selected, Consumer<String> pick, Runnable reset,
             String... pairs) {
-        LinearLayout box = Ui.padded(this, 10, 12);
-        header(box, title, reset);
-        LinearLayout r = Ui.row(this);
-        r.setBackground(Ui.rounded(theme.page, 0, Ui.dp(this, 16), 0));
-        r.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
-        r.setContentDescription(title);
-        for (int i = 0; i < pairs.length; i += 2) {
-            String value = pairs[i], name = pairs[i + 1];
-            boolean on = value.equals(selected);
-            TextView b = Ui.text(this, theme, name, 14, false);
-            b.setGravity(Gravity.CENTER);
-            b.setMinHeight(Ui.dp(this, 48));
-            if (on) {
-                b.setBackground(Ui.rounded(theme.control, 0, Ui.dp(this, 12), 0));
-                b.setTextColor(theme.card);
-            }
-            b.setSelected(on);
-            Ui.tap(b, title + ", " + name, v -> { if (!on) pick.accept(value); });
-            r.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
+        String[] names = new String[pairs.length / 2];
+        int current = 0;
+        for (int i = 0; i < names.length; i++) {
+            names[i] = pairs[2 * i + 1];
+            if (pairs[2 * i].equals(selected)) current = i;
         }
-        box.addView(r, Ui.margins(this, 0, 8, 0, 0));
-        card.addView(box);
+        final int index = current;
+        LinearLayout row = Ui.row(this);
+        row.addView(Ui.navRow(this, theme, null, title, names[index], null, v ->
+                new AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(names, index, (d, which) -> {
+                    d.dismiss();
+                    if (index != which) pick.accept(pairs[2 * which]);
+                }).setNegativeButton("Cancel", null).show()), new LinearLayout.LayoutParams(0, -2, 1));
+        if (reset != null) row.addView(Ui.action(this, "Reset", 14, theme.control, "Reset " + title, v -> reset.run()));
+        card.addView(row);
     }
 
     private void slider(LinearLayout card, String key, String label, int min, int max, int step, IntFunction<String> format) {
@@ -353,7 +366,7 @@ public final class SettingsActivity extends Activity {
     private void slider(LinearLayout card, String label, int value, int min, int max, int step, IntFunction<String> format,
             IntConsumer commitValue, Runnable reset) {
         LinearLayout box = Ui.padded(this, 10, 10);
-        TextView shown = Ui.text(this, theme, format.apply(value), 14, true);
+        TextView shown = Ui.label(this, format.apply(value), 14, theme.control);
         header(box, label, reset).addView(shown, 1);
         SeekBar sb = new SeekBar(this);
         sb.setMinimumHeight(Ui.dp(this, 48));
@@ -408,8 +421,24 @@ public final class SettingsActivity extends Activity {
         return e;
     }
 
+    private static final String[] LANGUAGES = {"en", "English", "fr", "French", "de", "German", "it", "Italian",
+            "nb", "Norwegian Bokmål", "pt", "Portuguese", "es", "Spanish", "sv", "Swedish"};
+
+    private static String languageName(String code) {
+        for (int i = 0; i < LANGUAGES.length; i += 2) if (LANGUAGES[i].equals(code)) return LANGUAGES[i+1];
+        return "None";
+    }
+
     private void typing(LinearLayout c) {
-        choice(c, "language", "Language", "auto", "Automatic", "en", "English", "sv", "Swedish");
+        String first = settings.get("primary"), second = settings.get("secondary");
+        choice(c, "primary", "Typing language", LANGUAGES);
+        String[] others = LANGUAGES.clone();
+        for (int i = 0; i < others.length; i += 2) {
+            if (others[i].equals(first)) { others[i] = ""; others[i+1] = "None"; }
+        }
+        choice(c, "secondary", "Second language", others);
+        if (!second.isEmpty()) choice(c, "language", "Start typing in", "auto", "Both, automatically",
+                first, languageName(first), second, languageName(second));
         toggle(c, "autocorrect", "Auto-correct", "Press backspace to undo a correction");
         toggle(c, "swipe", "Swipe typing", "Slide across the letters to type a word");
         content.addView(Ui.section(this, theme, "Learning on this phone"));
@@ -436,18 +465,112 @@ public final class SettingsActivity extends Activity {
     }
 
     private void feedback(LinearLayout c) {
-        slider(c, "haptics", "Vibration", 0, 100, 5, v -> v == 0 ? "Off" : v + "%");
-        choice(c, "vibration_style", "Vibration style", "hyvel", "Hyvel click", "phone", "Phone");
-        toggle(c, "key_sound", "Key sound", "Follows the phone's touch sounds");
-        content.addView(Ui.section(this, theme, "Hold and repeat"));
+        String style = settings.get("vibration_style");
+        choice(c, "vibration_style", "Vibration", "off", "Off", "soft", "Soft tick",
+                "hyvel", "Hyvel click", "deep", "Deep tap", "phone", "Phone default");
+        if (!style.equals("off")) {
+            if (style.equals("phone")) c.addView(Ui.body(this, theme, "Your phone sets the strength."));
+            else slider(c, "haptics", "Strength", 5, 100, 5, v -> v + "%");
+            toggle(c, "release_tick", "Tick on release", "When you lift after holding a key");
+            toggle(c, "gesture_ticks", "Gesture feedback", "Menus, cursor steps and word deletes");
+        }
+        toggle(c, "key_sound", "Key sound", "Uses your phone's touch sounds");
+        content.addView(Ui.section(this, theme, "Hold and drag"));
         c = card(content);
-        // The core's ranges (config.rs HOLD_MS, DELETE_RATE).
-        slider(c, "hold_ms", "Hold delay", 100, 700, 50, v -> v + " ms");
-        slider(c, "delete_rate", "Delete speed", 5, 50, 5, v -> v + " letters/sec");
-        content.addView(Ui.body(this, theme, "Hold backspace to erase letters. After a pause it erases whole words at a steady pace. Slide left to select words."));
+        slider(c, "hold_ms", "Hold delay", 100, 700, 10, v -> v + " ms");
+        slider(c, "cursor_speed", "Space bar cursor speed", 50, 200, 10, v -> v + "%");
+        content.addView(Ui.section(this, theme, "Backspace"));
+        c = card(content);
+        slider(c, "delete_rate", "Delete speed", 5, 50, 1, v -> v + " letters/s");
+        choice(c, "Switch to whole words", settings.get("word_delete_ms"),
+                v -> set("word_delete_ms", Integer.parseInt(v), true), null,
+                "0", "Never", "1500", "After 1.5 seconds", "2000", "After 2 seconds",
+                "3000", "After 3 seconds", "4000", "After 4 seconds");
+        content.addView(Ui.body(this, theme, "Slide left on Backspace to select words. Lift to delete."));
+    }
+
+    private void shortcuts(LinearLayout c) {
+        choice(c, "Edit layer", layer, name -> { layer = name; rebuild(); }, null,
+                "base", "Letter holds", "sym", "Symbols", "sym2", "More symbols");
+        boolean holds = layer.equals("base");
+        content.addView(Ui.body(this, theme, holds
+                ? "Tap a letter to change its first hold. Its other options stay in the menu."
+                : "Tap a symbol to replace it. Hold the new key to type the original."));
+        JSONObject edits = settings.object("shortcuts");
+        JSONArray rows = NativeCore.ask("custom_keys", "settings", settings.json(), "layer", layer).optJSONArray("rows");
+        if (rows == null) { status("Could not read the keyboard"); return; }
+        LinearLayout grid = Ui.column(this);
+        grid.setBackground(Ui.rounded(theme.background, 0, Ui.dp(this, 16), 0));
+        int gap = Ui.dp(this, 2);
+        grid.setPadding(gap, gap * 3, gap, gap * 3);
+        content.addView(grid);
+        for (int i = 0; i < rows.length(); i++) {
+            LinearLayout row = Ui.row(this);
+            grid.addView(row);
+            JSONArray keys = rows.optJSONArray(i);
+            float indent = (10 - keys.length()) / 2f;
+            if (indent > 0) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, indent));
+            for (int j = 0; j < keys.length(); j++) {
+                JSONArray pair = keys.optJSONArray(j);
+                String id = pair.optString(0), original = pair.optString(1), value = edits.optString(id, original);
+                String key = id.substring(id.indexOf(':') + 1);
+                boolean changed = edits.has(id);
+                TextView cap = Ui.label(this, holds ? key + "\n" + value : value, 16, changed ? theme.onAccent : theme.keyText);
+                cap.setGravity(Gravity.CENTER);
+                cap.setAutoSizeTextTypeUniformWithConfiguration(9, 17, 1, TypedValue.COMPLEX_UNIT_SP);
+                cap.setBackground(Ui.rounded(changed ? theme.accent : theme.key, 0, Ui.dp(this, 7), 0));
+                Ui.tap(cap, (holds ? "Hold " : "Replace ") + key + ", now " + value, v -> editKey(id, key, original));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, 56), 1);
+                lp.setMargins(gap, gap, gap, gap);
+                row.addView(cap, lp);
+            }
+            if (indent > 0) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, indent));
+        }
+        if (edits.length() > 0) content.addView(Ui.linkRow(this, theme, "undo", "Reset all shortcuts", v ->
+                new AlertDialog.Builder(this).setTitle("Reset all three layers?")
+                        .setMessage("Your letter layout stays the same.")
+                        .setPositiveButton("Reset", (d, w) -> set("shortcuts", new JSONObject(), true))
+                        .setNegativeButton("Cancel", null).show()));
+    }
+
+    private void editKey(String id, String key, String original) {
+        JSONObject edits = settings.object("shortcuts");
+        LinearLayout form = Ui.padded(this, 12, 0);
+        EditText text = Ui.field(this, theme, form, "One to three punctuation marks", edits.optString(id, original), 0);
+        text.setSingleLine();
+        text.setSelectAllOnFocus(true);
+        text.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | EditorInfo.IME_ACTION_DONE);
+        LinearLayout examples = Ui.row(this);
+        for (String op : new String[]{"=>", "->", "::", "!=", "&&", "||"}) {
+            TextView b = Ui.label(this, op, 17, theme.control);
+            b.setGravity(Gravity.CENTER);
+            examples.addView(Ui.tap(b, op, v -> { text.setText(op); text.selectAll(); }),
+                    new LinearLayout.LayoutParams(0, Ui.dp(this, 48), 1));
+        }
+        form.addView(examples);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle((layer.equals("base") ? "Hold " : "Replace ") + key)
+                .setView(form).setNegativeButton("Cancel", null).setPositiveButton("Save", null)
+                .setNeutralButton("Reset", (d, w) -> { edits.remove(id); set("shortcuts", edits, true); }).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String value = text.getText().toString();
+            if (value.equals(original)) edits.remove(id);
+            else if (!value.matches("[!-/:-@\\[-`{-~]{1,3}")) { text.setError("Use 1 to 3 ASCII punctuation marks, like ->"); return; }
+            else try { edits.put(id, value); } catch (JSONException e) { return; }
+            dialog.dismiss();
+            set("shortcuts", edits, true);
+        });
     }
 
     private void layout(LinearLayout c) {
+        choice(c, "arrangement", "Letter layout", "qwerty", "QWERTY", "qwertz", "QWERTZ", "azerty", "AZERTY",
+                "spanish", "QWERTY with Ñ", "colemak", "Colemak", "workman", "Workman", "dvorak", "Dvorak");
+        switch (settings.get("arrangement")) {
+            case "workman", "dvorak", "colemak" -> c.addView(Ui.body(this, theme,
+                    "Imagine your QWERTY speed by now. Enjoy that tiny moment of panic every time you borrow a coworker’s keyboard. With love, Hyvel ♥"));
+        }
+        int count = settings.object("shortcuts").length();
+        c.addView(Ui.navRow(this, theme, "keyboard", "Symbol shortcuts", count == 0 ? "Letter holds and both symbol pages"
+                : count + (count == 1 ? " custom key" : " custom keys"), null, v -> show(Page.KEYS, 0)));
         c.addView(Ui.navRow(this, theme, null, "Theme", "Presets and custom colours",
                 new Swatch(theme, theme, 0), v -> show(Page.THEME, 0)));
         slider(c, "keyboard_size", "Keyboard size", 0, SIZES.length - 1, 1, v -> SIZES[v]);
@@ -506,24 +629,43 @@ public final class SettingsActivity extends Activity {
         rebuild();
     }
 
-    /**
-     * The theme editor: each colour from the preset's palette or typed in,
-     * corners, edges, hints and label size, each with Reset, over a live
-     * keyboard to type on. Only what differs from the preset is stored.
-     */
+    private void hidePreview() {
+        if (sample != null) { root.removeView(sample); sample = null; }
+        root.removeView(preview.view());
+        preview.dispose();
+        preview = null;
+    }
+
+    private void showPreview() {
+        if (preview == null) {
+            if (page != Page.EDIT) {
+                sample = Ui.text(this, theme, "", 17, false);
+                sample.setGravity(Gravity.CENTER);
+                sample.setMaxLines(2);
+                sample.setMinHeight(Ui.dp(this, 48));
+                root.addView(sample, root.indexOfChild(status));
+            }
+            preview = new LocalKeyboard(this, theme, settings.json(), false, new LocalKeyboard.Listener() {
+                @Override public void changed(String query) {}
+                @Override public void selected(int at) {
+                    if (sample == null || preview == null) return;
+                    String s = preview.query();
+                    sample.setText(s.substring(0, at) + "│" + s.substring(at));
+                }
+                @Override public void done() { if (sample != null) preview.clear(); }
+            });
+            if (sample != null) preview.load(page == Page.FEEL ? "Try holding backspace" : "");
+            root.addView(preview.view(), root.indexOfChild(status));
+        } else {
+            preview.view().setTheme(theme);
+        }
+    }
+
     private void editor(LinearLayout c) {
         String pref = settings.get("theme");
         JSONObject custom = settings.object("theme_custom");
         Theme base = Theme.of(this, pref, null), live = theme;
-        if (preview == null) {
-            preview = new LocalKeyboard(this, live, settings.json(), false, new LocalKeyboard.Listener() {
-                @Override public void changed(String query) {}
-                @Override public void done() {}
-            });
-            root.addView(preview.view(), root.indexOfChild(status));
-        } else {
-            preview.view().setTheme(live);
-        }
+        showPreview();
         String[] names = {"Accent", "Keys", "Special keys", "Pressed keys", "Labels", "Background"};
         for (int i = 0; i < names.length; i++) colour(c, Theme.COLOURS[i], names[i], base, live, custom);
         int[][] r = Theme.RANGE;
@@ -684,26 +826,39 @@ public final class SettingsActivity extends Activity {
     }
 
     private void dictation(LinearLayout c) {
-        boolean on = settings.bool("voice.enabled");
-        Ui.switchRow(this, theme, c, "Voice input", "Send recordings to your provider for transcription", on, enabled -> {
-            if (!enabled) { voiceConsent(false); return; }
-            new AlertDialog.Builder(this).setTitle("Turn on cloud voice input?").setMessage(DISCLOSURE)
-                    .setPositiveButton("I understand, turn on", (d, w) -> {
-                        voiceConsent(true);
-                        if (noMic()) requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC);
-                    })
+        String engine = settings.get("voice.engine");
+        boolean cloud = engine.equals("cloud"), on = settings.bool("voice.enabled");
+        choice(c, "Transcription", engine, this::chooseEngine, null, "tiny", "Whisper Tiny · included",
+                "whisper", "Whisper Small · multilingual", "parakeet", "Parakeet · English", "cloud", "Cloud provider");
+        Ui.switchRow(this, theme, c, "Voice input", cloud ? "Send recordings to your provider"
+                : "Transcribe on this phone, even in airplane mode", on, enabled -> {
+            if (enabled && cloud) disclose();
+            else if (!enabled) new AlertDialog.Builder(this).setTitle("Turn off voice input?")
+                    .setMessage("This removes your draft and recent dictations. Downloaded models stay on this phone.")
+                    .setPositiveButton("Turn off", (d, w) -> voice(engine, false))
                     .setNegativeButton("Cancel", (d, w) -> rebuild()).setOnCancelListener(d -> rebuild()).show();
+            else voice(engine, true);
         });
+        if (on) c.addView(Ui.body(this, theme, "Changing the transcription engine discards an unfinished recording."));
+        if (on && noMic()) c.addView(Ui.navRow(this, theme, "mic", "Allow the microphone", null, null,
+                v -> requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC)));
+        if (!engine.equals("parakeet")) choice(c, "voice.languages", "Spoken language",
+                "auto", "Detect automatically", "en", "English", "en_sv", "English and Swedish",
+                "ar", "Arabic", "zh", "Chinese", "da", "Danish", "nl", "Dutch", "fi", "Finnish", "fr", "French",
+                "de", "German", "hi", "Hindi", "it", "Italian", "ja", "Japanese", "ko", "Korean", "no", "Norwegian",
+                "pl", "Polish", "pt", "Portuguese", "ru", "Russian", "es", "Spanish", "sv", "Swedish", "tr", "Turkish", "uk", "Ukrainian");
+        if (!cloud) {
+            content.addView(Ui.section(this, theme, "On this phone"));
+            LinearLayout models = card(content);
+            modelRow(models, SpeechModel.SMALL, engine);
+            modelRow(models, SpeechModel.ENGLISH, engine);
+            content.addView(Ui.body(this, theme, "Tiny comes with Hyvel. Small favours accuracy. Parakeet is for fast English dictation. Downloads come from Hugging Face."));
+            return;
+        }
         if (!on) return;
         text(c, "voice.endpoint", "Provider", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         text(c, "voice.model", "Model", 0);
         apiKey(c);
-        if (noMic()) {
-            c.addView(Ui.navRow(this, theme, "mic", "Allow the microphone", null, null,
-                    v -> requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC)));
-        }
-        choice(c, "voice.languages", "Spoken language", "auto", "Auto", "en", "English", "sv", "Swedish",
-                "en_sv", "Both");
         boolean clean = settings.get("voice.mode").equals("clean");
         Ui.switchRow(this, theme, c, "Clean up", "A second request fixes punctuation and filler words", clean,
                 v -> set("voice.mode", v ? "clean" : "literal", true));
@@ -723,11 +878,64 @@ public final class SettingsActivity extends Activity {
         return checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED;
     }
 
-    /** Accept (or withdraw) the cloud voice disclosure. */
-    private void voiceConsent(boolean accepted) {
-        String err = settings.setVoiceConsent(accepted);
+    private void disclose() {
+        new AlertDialog.Builder(this).setTitle("Turn on cloud voice input?").setMessage(DISCLOSURE)
+                .setPositiveButton("I understand, turn on", (d, w) -> voice("cloud", true))
+                .setNegativeButton("Cancel", (d, w) -> rebuild()).setOnCancelListener(d -> rebuild()).show();
+    }
+
+    private void chooseEngine(String engine) {
+        if (engine.equals("cloud") && settings.bool("voice.enabled")) { disclose(); return; }
+        for (SpeechModel m : new SpeechModel[]{SpeechModel.SMALL, SpeechModel.ENGLISH}) {
+            if (engine.equals(m.id()) && !m.ready(getNoBackupFilesDir())) { download(m); return; }
+        }
+        voice(engine, settings.bool("voice.enabled"));
+    }
+
+    private void voice(String engine, boolean enabled) {
+        String err = settings.setVoice(engine, enabled);
         if (err != null) status("Not saved: " + err);
+        else if (enabled && noMic()) requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQ_MIC);
         rebuild();
+    }
+
+    private void download(SpeechModel m) {
+        SpeechModel.Download running = SpeechModel.Download.latest;
+        if (running != null && !running.complete) { status("A download is already running"); return; }
+        new AlertDialog.Builder(this).setTitle("Download " + m.label() + "?")
+                .setMessage(m.size() / 1000000 + " MB from Hugging Face. Select it after the download to start using it.")
+                .setPositiveButton("Download", (d, w) -> {
+                    SpeechModel.Download.start(m, getNoBackupFilesDir());
+                    rebuild();
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    private void modelRow(LinearLayout c, SpeechModel m, String engine) {
+        SpeechModel.Download job = SpeechModel.Download.latest;
+        if (job != null && job.model == m && !job.complete) {
+            TextView progress = Ui.action(this, "", 16, theme.control, "Cancel download", v -> job.cancelled = true);
+            c.addView(progress);
+            progress.post(new Runnable() {
+                @Override public void run() {
+                    if (!progress.isAttachedToWindow()) return;
+                    if (job.complete) { rebuild(); return; }
+                    progress.setText(m.label() + "  " + job.percent + "%    " + (job.cancelled ? "Cancelling…" : "Cancel"));
+                    progress.postDelayed(this, 300);
+                }
+            });
+        } else if (m.ready(getNoBackupFilesDir())) {
+            if (m.id().equals(engine)) c.addView(Ui.body(this, theme, m.label() + " is selected. Switch models to remove it."));
+            else c.addView(Ui.navRow(this, theme, null, m.label(), "On device", null, v ->
+                    new AlertDialog.Builder(this).setTitle(m.label()).setItems(new String[]{"Use model", "Remove download"},
+                            (d, which) -> {
+                                if (which == 0) chooseEngine(m.id());
+                                else if (m.file(getNoBackupFilesDir()).delete()) rebuild();
+                                else status("Could not remove model");
+                            }).show()));
+        } else {
+            String hint = job != null && job.model == m && job.error != null ? job.error : m.size() / 1000000 + " MB";
+            c.addView(Ui.navRow(this, theme, null, "Download " + m.label(), hint, null, v -> download(m)));
+        }
     }
 
     private void apiKey(LinearLayout c) {
@@ -760,7 +968,7 @@ public final class SettingsActivity extends Activity {
 
     private void about(LinearLayout c) {
         c.addView(Ui.navRow(this, theme, "info", "About Hyvel", "Data sources and licences", null, v ->
-                dialog("About", "Hyvel, development alpha, MIT licence. Offline typing; cloud voice only if you turn it on.\n\n"
+                dialog("About", "Hyvel, development alpha, MIT licence. Offline typing and dictation. Cloud voice is optional.\n\n"
                         + "Typing, corrections and swipe typing: a port of Hex's typing core (github.com/anomalyco/hex, "
                         + "MIT licence). English typing model: Hex's, from Google Books Ngram (CC BY 3.0), SCOWL and the "
                         + "Leipzig Corpora Collection (CC BY 4.0). Swedish typing model: Språkbanken Text word statistics "

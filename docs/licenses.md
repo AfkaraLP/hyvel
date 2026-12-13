@@ -33,7 +33,7 @@ emoji data, the font or the hold-menu characters needs the matching entry in
   builds it, and the changes made, as CC BY requires.
 - Do not copy code or data from keyboards whose licence is not an open-source
   licence. Layout facts are taken from AOSP LatinIME (Apache-2.0) and hex
-  (MIT); see [hold menus](key-alternatives.md).
+  (MIT), and from xkeyboard-config for Workman and Dvorak. See [hold menus](key-alternatives.md).
 - Build-time tools may use other licences when nothing of theirs is shipped:
   `tools/dictgen` uses `spellbook` (MPL-2.0) and LibreOffice's `sv_SE`
   Hunspell dictionary (LGPL-3.0) only to filter spellings while building

@@ -136,7 +136,7 @@ made after the release when the decoder answered (see
 types as it lifts (outcome `tap`); a slide left from it selects whole words
 (outcome `delete_slide`, phase `delete_slide`) and its lift deletes them as a
 `delete` edit caused by that gesture, via `slide`; held, it repeats characters
-(via `repeat`) and then whole words (each a `delete` edit via `word_repeat`).
+(via `repeat`) and, if enabled, then whole words (each a `delete` edit via `word_repeat`).
 Version 6 adds what the keyboard was set to and what its decoders read:
 `settings` and `adaptive` on `context`, and `decoded` on a `commit` and on a
 swiped word's `compose` (below). Readers accept versions 1 to 5, whose records

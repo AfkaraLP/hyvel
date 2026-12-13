@@ -403,7 +403,10 @@ fn a_language_change_refreshes_and_automatic_evidence_follows_the_cursor() {
         .queued
         .last()
         .expect("language change requests new suggestions");
-    assert_eq!(e.s.suggestion_query(request).unwrap().mode, LangMode::Sv);
+    assert_eq!(
+        e.s.suggestion_query(request).unwrap().mode,
+        LangMode::Single("sv")
+    );
     let fx = e.run(request);
     e.pump(fx);
 
@@ -412,12 +415,12 @@ fn a_language_change_refreshes_and_automatic_evidence_follows_the_cursor() {
     a.worker = false;
     a.type_text("i");
     let request = *a.queued.last().unwrap();
-    assert!(a.s.suggestion_query(request).unwrap().sv_bias < 0.0);
+    assert!(a.s.suggestion_query(request).unwrap().second_bias < 0.0);
     let fx = super::open(&mut a.s, TEXT, "");
     a.pump(fx);
     let request = *a.queued.last().unwrap();
     assert_eq!(
-        a.s.suggestion_query(request).unwrap().sv_bias,
+        a.s.suggestion_query(request).unwrap().second_bias,
         0.0,
         "a new field does not inherit the previous field's language evidence"
     );
@@ -426,13 +429,13 @@ fn a_language_change_refreshes_and_automatic_evidence_follows_the_cursor() {
     a.worker = false;
     a.type_text("i");
     let request = *a.queued.last().unwrap();
-    assert!(a.s.suggestion_query(request).unwrap().sv_bias < 0.0);
+    assert!(a.s.suggestion_query(request).unwrap().second_bias < 0.0);
     a.editor_moved_to("jag ");
     let request = *a.queued.last().unwrap();
     let query = a.s.suggestion_query(request).unwrap();
-    assert_eq!(query.mode, LangMode::Auto);
+    assert_eq!(query.mode, LangMode::Auto("en", "sv"));
     assert!(
-        query.sv_bias > 0.0,
+        query.second_bias > 0.0,
         "moving to Swedish text replaces the earlier English evidence with current context"
     );
 }

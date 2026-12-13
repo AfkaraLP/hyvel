@@ -35,7 +35,7 @@ final class Dictation {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final VoiceRecorder recorder;
     private final VoiceRecoveryFiles files;
-    private final ExecutorService network = Executors.newSingleThreadExecutor(r -> new Thread(r, "hyvel-voice-net"));
+    private final ExecutorService transcription = Executors.newSingleThreadExecutor(r -> new Thread(r, "hyvel-transcription"));
     private final VoiceClient client;
     private final SecretStore secrets;
     /** The saved draft's id (null: none). Reserved before its files exist. */
@@ -60,7 +60,7 @@ final class Dictation {
         recorder = new VoiceRecorder(svc);
         files = VoiceRecoveryFiles.of(svc);
         secrets = new SecretStore(svc);
-        client = new VoiceClient(new Natives(), network);
+        client = new VoiceClient(new Natives(), transcription);
         reload();
     }
 
@@ -95,7 +95,7 @@ final class Dictation {
     void destroy() {
         if (take != null) take.stop(); // the journal keeps what was captured
         client.cancelAll();
-        network.shutdownNow();
+        transcription.shutdownNow();
     }
 
     /** The session was replaced: nothing it started continues; its saved draft returns. */
@@ -346,6 +346,10 @@ final class Dictation {
 
     /** Native bodies and parsing, the Keystore's key, and the result back on the main thread. */
     private final class Natives implements VoiceClient.Env {
+        @Override public String local(VoiceClient.Call call, String engine, String language, short[] audio) {
+            return SpeechModel.transcribe(call, svc.getAssets(), svc.getNoBackupFilesDir(), engine, language, audio);
+        }
+
         @Override public String url(String settings, boolean cleanup) {
             JSONObject u = NativeCore.ask("voice_url", "settings", settings, "cleanup", cleanup);
             if (!u.optBoolean("ok")) throw new IllegalArgumentException(u.optString("error", "internal error"));

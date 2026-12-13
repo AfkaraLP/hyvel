@@ -21,6 +21,24 @@ every language, so it is copied too (SHA-256 `aa8c4d80…7406`). Hex's data
 credits (Google Books Ngram v3, SCOWL, the Leipzig Corpora Collection,
 LDNOOBW) are in `NOTICES.txt` (`tools/licenses/gen.py`).
 
+## Language selection
+
+**Typing** lets you select one or two languages. In automatic mode the
+language evidence favours the first or second pack according to recent
+words. The globe cycles between both together and each individually. With
+only one language it opens Typing. On a fresh install Hyvel uses the
+phone language when supported and English. Existing settings keep their
+English and Swedish pair and starting mode.
+
+German (`de`), Spanish (`es`), French (`fr`), Italian (`it`), Norwegian
+Bokmål (`nb`) and Portuguese (`pt`) come from [Hex Android at 6019293e](https://github.com/anomalyco/hex/tree/6019293ef704560bc7084c242cd75e63eba5f10b/android/app/src/main/assets/typing).
+Each model, validity list and available capitalisation list matches that
+revision's SHA-256 manifest. The common starter words are from the same
+revision of `TypingWord.kt`. See [credits](../licenses/hex/model-credits.txt).
+Only English and Swedish have sentence-level accuracy baselines. Additional
+language-specific rules such as Hex's French and Italian elision handling
+are outside this port.
+
 ## The Swedish model
 
 `tools/dictgen/build-typing-models.sh` (after `fetch-data.sh`) runs
@@ -61,10 +79,9 @@ LDNOOBW) are in `NOTICES.txt` (`tools/licenses/gen.py`).
   stored pair is ten times as common. Hex reads a listed word at its cost
   instead of an unknown word's 22 nats.
 
-**Packaging, for the port:** `TypingModel.asset` maps each file with
-`openFd`, which needs the asset stored uncompressed; Hyvel's Gradle build
-has no `noCompress` rule for `typing/` yet. The folder adds about 9 MB to the
-APK.
+Android verifies the packaged files under a versioned no-backup directory.
+The IO worker loads only the selected models, then publishes them and
+their evidence together. The same models serve taps and swipes.
 
 No `sv.capitals` or `sv.spellings`: the reader treats both as optional, so
 Swedish names typed in lower case stay lower case until a capitals list is

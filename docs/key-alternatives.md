@@ -3,10 +3,39 @@
 The built-in hold menus live in `crates/core/src/layouts.rs`. The first entry
 of a menu is selected when it opens and is the key's corner hint.
 
+## Layout and key feel
+
+**Layout → Letter layout** changes the letter rows independently of the
+typing models. Shortcuts and accents follow their letter. With the number
+row hidden, hold the top row for digits.
+
+**Layout → Symbol shortcuts** shows three editable layers. Choose a letter
+to set its first hold or replace a tap on either symbol page. Enter one to
+three ASCII punctuation marks, such as `->`, `::` or `&&`. A replaced
+symbol moves to the front of its hold menu. The other alternatives remain
+available. Changes follow the original key on both halves of a split
+keyboard. Reset one key in its editor or reset all three layers together.
+**Try keys** opens a private scratch field. It forgets the text when closed.
+
+**Key feel** has five vibration choices including Off and the phone
+default. Set the strength of the three Hyvel effects on supported hardware.
+Release and gesture ticks, key clicks, hold delay and space bar sensitivity
+are independent. Backspace repeats letters at the chosen speed. Set the
+earliest switch to whole words (two seconds by default) or choose **Never**. The slide to select
+words still works.
+
 ## Sources
 
-Every character family comes from one of two open sources, recorded here so a
-change can be checked against them:
+- Letter rows use Hex Android’s `KeyboardLetters.kt` at `6019293e` for
+  compact German QWERTZ, Spanish QWERTY and French AZERTY. Colemak and
+  Dvorak use LatinIME’s `rowkeys_colemak*.xml`, `rowkeys_dvorak*.xml` and
+  `keys_dvorak_123.xml` at the revision below. Dvorak keeps Q and Z as
+  dedicated taps, using the full US order. The Dvorak and Workman orders
+  are in [xkeyboard-config 2.49](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/xkeyboard-config-2.49/symbols/us)
+  (`us(dvorak)` and OJ Bucao’s `us(workman)`,
+  [licence](../licenses/xkeyboard-config.txt)). Only the letter order is
+  used. Hyvel supplies its own key geometry and the split row.
+
 
 - **AOSP LatinIME** (Apache-2.0),
   `platform/packages/inputmethods/LatinIME` at
@@ -32,7 +61,7 @@ Two things are Hyvel's own: the shortcut actions follow the usual Ctrl+letter
 shortcuts (Ctrl+A select all, Z undo, Y redo, X cut, C copy, V paste), and the
 digits' menus start with the symbol Shift gives on a US QWERTY keyboard.
 
-## Inventory (menu order)
+## Default QWERTY inventory (menu order)
 
 | Key | Entries |
 |---|---|

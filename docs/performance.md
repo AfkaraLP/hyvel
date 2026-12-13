@@ -46,19 +46,21 @@ is no per-draw log write or idle diagnostics polling loop.
 The core decides when (`HapticKind`): a press as a key goes down, a release
 tick when a key held 200 ms or more lifts and types, a tick per space-bar
 cursor step and per word a held delete removes, a hold when a menu opens.
-`Haptics` decides how, by Settings › Key feel › Vibration style:
+`Haptics` decides how, under Settings → Key feel → Vibration.
+Release and gesture ticks can be turned off separately.
 
 - **Hyvel click** (default; hex's `KeyHaptics.kt`): `PRIMITIVE_CLICK` on press
   and `PRIMITIVE_TICK` on release, scaled 0–1 by the strength slider, where
   the vibrator has the primitives; otherwise the predefined `EFFECT_CLICK` /
   `EFFECT_TICK`; a raw one-shot pulse (20/12 ms) only where the vibrator says
   it has neither.
-- **Phone** uses `View.performHapticFeedback` with
+- **Soft tick** uses a tick on press. **Deep tap** uses a thud.
+  **Off** silences vibration independently of the phone's key sounds.
+- **Phone default** uses `View.performHapticFeedback` with
   `KEYBOARD_PRESS` / `KEYBOARD_RELEASE`, which One UI routes to Samsung's own
-  tuned keyboard effect. The strength slider only turns it off (0).
+  tuned keyboard effect. The phone controls strength.
 
-Android's touch-feedback and intensity/interruption policy applies to both; a
-request is not a measured physical force. The diagnostics report names the
+Android’s touch feedback and intensity settings apply to all styles. The diagnostics report names the
 path the last request took (primitive, predefined or pulse).
 
 ## PR regression gate

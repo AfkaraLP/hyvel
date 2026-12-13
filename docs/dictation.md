@@ -1,11 +1,27 @@
 # Dictation
 
-Cloud dictation: record, transcribe with the configured provider, model and
-language, optionally clean the text up with a language model, then insert it
-into the field it was started for, or review it first. Nothing is lost on
-the way: the audio survives hiding, a crash or a restart, and every finished
-transcript is saved before anything may insert it and stays retrievable
-until you dismiss it.
+Choose **Settings → Dictation → Transcription**. Voice input is off by
+default. The microphone, encrypted draft, review and insertion work the
+same way with each engine. Switching engines cancels an active draft.
+Turning voice input off clears drafts and recent dictations.
+
+| Engine | Where it runs | Getting started |
+|---|---|---|
+| Whisper Tiny | On this phone | Included in the APK. Works in airplane mode. |
+| Whisper Small | On this phone | Download 190 MB for higher accuracy. |
+| Parakeet TDT-CTC 110M | On this phone | Download 135 MB for English speech. |
+| Cloud provider | Your endpoint | Accept the disclosure and supply a key. Optional cleanup uses a second request. |
+
+Downloads contact Hugging Face only when requested. Each temporary file
+must match the pinned byte count and SHA-256 before atomic installation.
+Select the downloaded model to use it. Switch away from it before removing
+it. Model files stay in app-private storage outside backups.
+
+Whisper can detect the language or use your spoken-language setting.
+Choosing the language explicitly can help with short recordings. Local
+dictation never requests cloud cleanup or falls back to a provider on
+failure. The engine is frozen with the draft. Local approval cannot
+authorise a cloud request.
 
 ## What you see
 
@@ -22,9 +38,9 @@ dictations*.
   fields pauses: the microphone is never kept in the background.
 - **The dot field** is hex's iPhone scope (`DotScope.swift`): two braided
   traces across a grid of dots, loudness travelling out from the middle,
-  a slow breath (5.5 s) in the pauses between words, graphite dots on light
-  themes and pearl on dark (the label colour on the editor palettes), a
-  cool tone while transcribing and coral (the palette's red) on a failure. It opens from the middle when a dictation starts.
+  a slow breath (5.5 s) in the pauses between words, the theme accent
+  during recording, a cooler tone while transcribing and the theme error
+  colour on a failure. It opens from the middle when a dictation starts.
 - **The full surface** (tap the row's line when it is not recording, or a
   draft waiting for review) takes the keys' place: Back, the state, the dot
   field, and one row of round controls that keep their places: **Cancel**,
@@ -125,7 +141,8 @@ Java, all ticketed:
 | `Dictation` | The effects: starts and stops capture, reads the journal and sends requests, saves on `voice_save`, observes the editor, copies; restores the saved transcripts and draft; checkpoints after every effect list. |
 | `VoiceRecorder` | One recording at a time in the process (a semaphore held until the listener saved the end), straight into the journal; ends as stopped, limit, silenced or failed; always releases the microphone. |
 | `VoiceRecoveryFiles` | The draft (snapshot, destination, audio journal framed per second; gone after 24 h) and the recent transcripts, AES-GCM under a Keystore key in no-backup storage. One IO thread, so writes keep their order. |
-| `VoiceClient` | One network worker; a `Call` per ticket that a cancel at any point (queued, encoding, connecting) stops from sending or delivering; plain failure reasons. |
+| `VoiceClient` | One worker for local or cloud transcription, a `Call` per ticket that a cancel at any point (queued, encoding, connecting) stops from sending or delivering; plain failure reasons. |
+| `SpeechModel` | Installs optional weights, loads the selected Hex JNI recognizer on the worker, cancels by job ID and frees it after each decode. |
 | `DictationRow` | The draft in the suggestion row's place: the dot field, elapsed time, problem line and the controls its phase allows. |
 | `DictationPanel` | The full surface: capture controls, review, the local transcript editor. |
 | `DotScope`, `DotScopeView`, `VoiceSignal` | hex's dot field (below) and the loudness it shows (display only). |
@@ -156,7 +173,7 @@ per-sample constant once per size; a frame allocates nothing and sorts the
 dots into 16 brightness steps, which `DotScopeView` draws with one
 `drawPoints` call each (round caps, one paint per step). Frames come from
 `postOnAnimation` (vsync) only while the view is shown and the scope moves;
-a pause or a failure settles (the braid holds still, coral fades in) and
+a pause or a failure settles (the braid holds still, the error colour fades in) and
 then asks for no more frames. Reduced motion (animator scale 0) draws the
 level without travel or breath. `DotScopeTest` measures the row's field
 (57 × 9 dots on the cover screen): 0 bytes allocated over 1,200 frames, and

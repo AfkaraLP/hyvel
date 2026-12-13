@@ -44,9 +44,9 @@ letter uncorrected). A word with no tap at all is read as typed.
   accents do; hex's fold left out å's ring).
   Space replaces the word when the best reading beats what was typed by
   its margin: 6.5 nats over a known word (hex: 7; see Parameters), 2 over
-  a spelling nobody knows. English and Swedish are read at once; each language pays
+  a spelling nobody knows. Both selected languages are read together. Each pays
   `ln(max weight / weight)` nats from the session's language evidence
-  (`typing::weights_for`: the mode, then `sv_bias` in automatic mode).
+  (`typing::weights_for`: the mode, then `second_bias` in automatic mode).
 - **Missed spaces.** Two words run together split at the letter that read
   as a space (no tap: `helloworld`; a bottom-row tap: `ofbthe`), and three
   to six words spelled as typed (`seeyoutomorrow`). A tap on the bottom
@@ -178,7 +178,7 @@ private (incognito, private mode), address, raw and number fields.
   spelling straight to Android's personal dictionary on that pick.
 - **Corrections undone twice.** With **Learn new words** on, two undos
   stop that exact replacement across fields. Hyvel shares this history
-  across English and Swedish. Hex Android keeps it per language. The strip
+  across the selected languages. Hex Android keeps it per language. The strip
   can still offer the correction. A two-word correction counts as its own
   replacement and can be undone and blocked the same way.
 - **Kept.** `noBackupFilesDir/typing-learning`, about 23 KB: per-key sums

@@ -1,0 +1,4 @@
+# Byte-for-byte model assets and generated word lists. Review changes via SHA256SUMS.
+android/app/src/main/assets/typing/*.hextm binary linguist-generated=true
+android/app/src/main/assets/typing/*.valid -text -diff linguist-generated=true
+android/app/src/main/assets/typing/*.capitals -text -diff linguist-generated=true

@@ -2,7 +2,7 @@
   <img src="docs/assets/hyvel.svg" alt="" width="104" height="104">
 </p>
 <h1 align="center">Hyvel</h1>
-<p align="center">An Android keyboard for English, Swedish and the sentences in between.</p>
+<p align="center">An Android keyboard for typing and dictating offline.</p>
 <p align="center">
   <a href="docs/getting-started.md">Build</a> ·
   <a href="docs/index.md">Docs</a> ·
@@ -10,9 +10,10 @@
   <a href="LICENSE">MIT</a>
 </p>
 
-Type `sorry jag är sen` without switching keyboards. Hyvel checks both
-languages as you tap or swipe. Hold **A** for **å** and **ä**, or **O** for **ö**.
-The keys stay in the same places when you switch to numbers or symbols.
+Pick one or two languages and type without switching keyboards. Hyvel
+reads both as you tap or swipe. Try `sorry jag är sen` with English and
+Swedish, or choose French, German, Italian, Norwegian Bokmål, Portuguese
+or Spanish. Your letter layout is independent of your languages.
 
 Hyvel is an alpha for **Android 12 and newer**. It supports arm64 and x86-64.
 The typing engine runs locally in Rust. Android handles drawing, touch,
@@ -20,6 +21,11 @@ audio and storage.
 
 ## Try it
 
+- Pick QWERTY, QWERTZ, AZERTY, Spanish QWERTY, Colemak, Workman or Dvorak
+  under **Layout**. Open **Symbol shortcuts** to put `=>` on a letter hold
+  or replace a key on either symbol page. Hold a replacement for the original.
+- Open **Key feel → Try keys** to adjust vibration, hold timing, cursor
+  speed and Backspace. Choose **Never** to keep deleting one letter at a time.
 - Drag across the space bar to move the cursor. Slide left on Backspace
   to select words.
 - On a foldable, enable **Split when unfolded** to bring the keys closer
@@ -36,9 +42,11 @@ Typing, suggestions, swipe decoding and link cleanup work offline. Hyvel
 builds sharing.sh links locally. Opening one or fetching its preview
 contacts sharing.sh.
 
-[Dictation](docs/dictation.md) is optional. If you enable it, your chosen
-provider receives audio for transcription. Check the cleanup and context
-options before sending text. You supply the endpoint and API key.
+[Dictation](docs/dictation.md) starts off. Whisper Tiny comes with Hyvel.
+You can download Whisper Small or English-only Parakeet from Hugging Face.
+On-device dictation keeps recordings on the phone. Cloud dictation requires
+a separate opt-in, endpoint and API key. That provider receives your audio
+and, if cleanup is enabled, your transcript and field metadata.
 
 Clipboard history and the [typing log](docs/personal-dataset.md) start off.
 A log export can reconstruct what you typed. Keep it private.

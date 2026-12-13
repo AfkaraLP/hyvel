@@ -106,8 +106,8 @@ pub(super) struct EditState {
     strip: u64,
     /// Corrections the user reverted (lowercase typed words), this session.
     rejected: Vec<String>,
-    /// −1 English … +1 Swedish, from recently committed words.
-    pub(super) sv_bias: f32,
+    /// −1 first language … +1 second language, from recently committed words.
+    pub(super) second_bias: f32,
     persist_scheduled: bool,
     /// A host which rejected region adoption is not retried in this field.
     resume_blocked: bool,
@@ -134,7 +134,7 @@ impl EditState {
         self.rejected.clear();
         self.finished = None;
         self.laid_out.clear();
-        self.sv_bias = 0.0;
+        self.second_bias = 0.0;
         self.resume_blocked = false;
         self.guard = None;
         self.last_space = None;
@@ -172,7 +172,7 @@ pub struct SuggestQuery {
     /// The composing word; empty: next-word predictions.
     pub typed: String,
     pub mode: LangMode,
-    pub sv_bias: f32,
+    pub second_bias: f32,
     pub allow_autocorrect: bool,
     pub rejected: Vec<String>,
     pub extra: SuggestContext,
@@ -1647,7 +1647,7 @@ impl Session {
         (*r == request).then(|| SuggestQuery {
             typed: typed.clone(),
             mode: self.lang_mode(),
-            sv_bias: self.edit.sv_bias,
+            second_bias: self.edit.second_bias,
             allow_autocorrect: self.cfg.autocorrect
                 && !self.edit.pending_protected
                 && self.field_corrects()
@@ -2070,7 +2070,7 @@ impl Session {
             return Vec::new();
         }
         self.language_evidence = evidence;
-        self.edit.sv_bias = 0.0;
+        self.edit.second_bias = 0.0;
         self.seed_language_context();
         let mut fx = Vec::new();
         // Publication precedes a host event, possibly a field switch. Only
@@ -2094,7 +2094,7 @@ impl Session {
         let Some(evidence) = &self.language_evidence else {
             return;
         };
-        self.edit.sv_bias = 0.0;
+        self.edit.second_bias = 0.0;
         let Some(ed) = self
             .editor
             .as_ref()
@@ -2123,7 +2123,11 @@ impl Session {
         for word in
             crate::predict::language::context_words(context, self.mod_locked(Modifier::Shift))
         {
-            update_bias(&mut self.edit.sv_bias, &evidence.known_in(word));
+            update_bias(
+                self.language_pair(),
+                &mut self.edit.second_bias,
+                &evidence.known_in(word),
+            );
         }
     }
 
@@ -2134,7 +2138,11 @@ impl Session {
             return;
         }
         if let Some(evidence) = &self.language_evidence {
-            update_bias(&mut self.edit.sv_bias, &evidence.known_in(word));
+            update_bias(
+                self.language_pair(),
+                &mut self.edit.second_bias,
+                &evidence.known_in(word),
+            );
         }
     }
 }
@@ -2183,10 +2191,10 @@ fn steady(
     (out, autocorrect)
 }
 
-fn update_bias(b: &mut f32, known_in: &[String]) {
+fn update_bias((first, second): (&str, &str), b: &mut f32, known_in: &[String]) {
     match known_in {
-        [l] if l == "sv" => *b = (*b * 0.8 + 0.2).min(1.0),
-        [l] if l == "en" => *b = (*b * 0.8 - 0.2).max(-1.0),
+        [l] if l == second => *b = (*b * 0.8 + 0.2).min(1.0),
+        [l] if l == first => *b = (*b * 0.8 - 0.2).max(-1.0),
         _ => {}
     }
 }

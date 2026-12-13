@@ -125,6 +125,9 @@ description = "Build the development APK; existing local signing identity only"
 tools.java = "temurin-21.0.12+8.0.LTS"
 run = "cd android && ./gradlew --console=plain :app:assembleRelease"
 
+[tasks.speech]
+run = "scripts/build-speech.sh"
+
 [tasks.native]
 description = "Gradle-controlled native staging"
 tools.java = "temurin-21.0.12+8.0.LTS"

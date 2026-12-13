@@ -503,10 +503,10 @@ fn the_same_taps_read_as_the_likelier_language() {
         e.word.set_weights(weights);
         e.type_keys("fjn ", &[]).to_string()
     };
-    assert_eq!(read(&weights_for(LangMode::En, 0.0)), "fun ");
-    assert_eq!(read(&weights_for(LangMode::Sv, 0.0)), "fin ");
-    assert_eq!(read(&weights_for(LangMode::Auto, -1.0)), "fun ");
-    assert_eq!(read(&weights_for(LangMode::Auto, 1.0)), "fin ");
+    assert_eq!(read(&weights_for(LangMode::Single("en"), 0.0)), "fun ");
+    assert_eq!(read(&weights_for(LangMode::Single("sv"), 0.0)), "fin ");
+    assert_eq!(read(&weights_for(LangMode::Auto("en", "sv"), -1.0)), "fun ");
+    assert_eq!(read(&weights_for(LangMode::Auto("en", "sv"), 1.0)), "fin ");
 }
 
 #[test]
@@ -536,7 +536,8 @@ fn a_word_of_either_language_is_kept_in_mixed_typing() {
     );
     let mixed = |keys: &str| {
         let mut t = Text::with(Languages::new([english(), sv.clone()]));
-        t.word.set_weights(&weights_for(LangMode::Auto, 0.0));
+        t.word
+            .set_weights(&weights_for(LangMode::Auto("en", "sv"), 0.0));
         t.type_keys(keys, &[]).to_string()
     };
     assert_eq!(mixed("jag har en bok "), "jag har en bok ");
@@ -696,4 +697,44 @@ fn the_word_reads_as_a_prediction_for_the_gate() {
     let p = e.word.prediction(true, 5);
     assert!(p.typed_known && p.autocorrect.is_none());
     assert_eq!(p.known_in, ["en"]);
+}
+
+#[test]
+fn shipped_languages_work_alone_and_in_non_english_pairs() {
+    let dir = std::path::Path::new(ASSETS);
+    for (code, word) in [
+        ("en", "hello"),
+        ("sv", "hej"),
+        ("de", "heute"),
+        ("fr", "bonjour"),
+        ("es", "hola"),
+        ("it", "ciao"),
+        ("pt", "hoje"),
+        ("nb", "ikke"),
+    ] {
+        let models = load_selected(dir, [code, ""]).unwrap();
+        assert_eq!(models.names(), [code]);
+        assert!(
+            models.models().next().unwrap().index(word).is_some(),
+            "{code}: {word}"
+        );
+        let mut t = Text::with(models);
+        assert_eq!(
+            t.type_keys(&format!("{word} "), &[]).trim().to_lowercase(),
+            word
+        );
+    }
+    let mut models = load_selected(dir, ["fr", "de"]).unwrap();
+    let evidence = crate::predict::language::LanguageEvidence::new(&models);
+    assert_eq!(evidence.known_in("bonjour"), ["fr"]);
+    assert_eq!(evidence.known_in("heute"), ["de"]);
+    models.weigh(&weights_for(LangMode::Single("de"), -1.0));
+    assert_eq!(
+        models
+            .active()
+            .map(|(_, m, _)| m.language())
+            .collect::<Vec<_>>(),
+        ["de"]
+    );
+    assert!(load_selected(dir, ["../en", ""]).is_err());
 }

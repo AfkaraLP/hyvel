@@ -303,7 +303,7 @@ fn apply_suppression(set: &mut std::collections::HashSet<String>, op: &VocabOp) 
 impl Session {
     pub fn new(cfg: Config) -> Session {
         // Before any bounds: compact.
-        let layers = crate::layouts::layers(cfg.number_row, false);
+        let layers = crate::layouts::configured(&cfg, false);
         Session {
             cfg,
             layers,
@@ -383,13 +383,26 @@ impl Session {
         let mut fx = self.cancel_all();
         self.bounds_gen = self.bounds_gen.wrapping_add(1);
         let was_private = self.is_private();
-        let correction_changed =
-            cfg.autocorrect != self.cfg.autocorrect || cfg.fast_taps != self.cfg.fast_taps;
+        let languages_changed = cfg.language != self.cfg.language
+            || cfg.primary != self.cfg.primary
+            || cfg.secondary != self.cfg.secondary;
+        if languages_changed {
+            self.lang_override = None;
+            self.edit.second_bias = 0.0;
+            self.edit.invalidate_prediction();
+        }
+        let correction_changed = self.cfg.arrangement != cfg.arrangement
+            || languages_changed
+            || cfg.autocorrect != self.cfg.autocorrect
+            || cfg.fast_taps != self.cfg.fast_taps;
         if correction_changed {
             self.reset_speed();
         }
+        if cfg.voice.engine != self.cfg.voice.engine {
+            self.voice_cancel_internal(&mut fx);
+        }
         self.cfg = cfg;
-        self.layers = crate::layouts::layers(self.cfg.number_row, self.layers_mode == Mode::Split);
+        self.layers = crate::layouts::configured(&self.cfg, self.layers_mode == Mode::Split);
         self.latched_layer = 0;
         self.privacy_transition(was_private, &mut fx);
         self.clipboard_config(&mut fx);
@@ -505,13 +518,24 @@ impl Session {
 
     // ---- effective settings ------------------------------------------------
 
+    fn language_pair(&self) -> (&'static str, &'static str) {
+        (
+            crate::typing::language(&self.cfg.primary).unwrap_or("en"),
+            crate::typing::language(&self.cfg.secondary).unwrap_or(""),
+        )
+    }
+
     pub fn lang_mode(&self) -> LangMode {
-        self.lang_override
-            .unwrap_or(match self.cfg.language.as_str() {
-                "en" => LangMode::En,
-                "sv" => LangMode::Sv,
-                _ => LangMode::Auto,
-            })
+        self.lang_override.unwrap_or_else(|| {
+            let (a, b) = self.language_pair();
+            if b.is_empty() {
+                LangMode::Single(a)
+            } else if let Some(code) = crate::typing::language(&self.cfg.language) {
+                LangMode::Single(code)
+            } else {
+                LangMode::Auto(a, b)
+            }
+        })
     }
 
     /// Private: manual mode, app incognito request, or a password field.
@@ -524,12 +548,17 @@ impl Session {
     }
 
     fn haptic(&self, kind: HapticKind) -> Option<Effect> {
-        let percent = self.cfg.haptics;
+        let percent = match kind {
+            HapticKind::Release if !self.cfg.release_tick => return None,
+            HapticKind::Hold | HapticKind::Tick if !self.cfg.gesture_ticks => return None,
+            _ if self.cfg.vibration_style == crate::config::Vibration::Off => 0,
+            _ => self.cfg.haptics,
+        };
         let sound = self.cfg.key_sound && kind == HapticKind::Press;
-        (percent != 0 || sound).then(|| Effect::Haptic {
+        (percent != 0 || sound).then_some(Effect::Haptic {
             kind,
             strength: percent,
-            phone: self.cfg.vibration_style == "phone",
+            style: self.cfg.vibration_style,
             sound,
         })
     }
@@ -677,7 +706,7 @@ impl Session {
         // lays out again) finds the mode current and does not re-enter this
         // transition.
         let latched_id = self.layers.get(self.latched_layer).map(|l| l.id.clone());
-        self.layers = crate::layouts::layers(self.cfg.number_row, mode == Mode::Split);
+        self.layers = crate::layouts::configured(&self.cfg, mode == Mode::Split);
         self.layers_mode = mode;
         self.latched_layer = latched_id
             .and_then(|id| self.layers.iter().position(|l| l.id == id))
@@ -971,7 +1000,7 @@ impl Session {
             return fx; // nothing changed from our point of view
         }
         self.stats.external_selection_changes += 1;
-        self.edit.sv_bias = 0.0;
+        self.edit.second_bias = 0.0;
         ed.cursor_relocated = (ed.sel_start != sel_start || ed.sel_end != sel_end)
             && sel_start == sel_end
             && !ed.key_edit_pending;
@@ -1159,6 +1188,7 @@ impl Session {
         // field, / in a URL field.
         if self.active_layer() == 0
             && key.tap == Action::Text(",".into())
+            && key.alts.contains(&Action::Settings)
             && let Some(mark) = self.editor.as_ref().and_then(|e| e.profile.kind.comma())
         {
             return Action::Text(mark.into());
@@ -1210,13 +1240,19 @@ impl Session {
             Action::Voice => return self.voice_toggle(fx),
             Action::VoiceStop => return self.voice_stop_action(fx),
             Action::Language => {
+                let (a, b) = self.language_pair();
+                if b.is_empty() {
+                    return fx.push(Effect::OpenSettings {
+                        page: "typing".into(),
+                    });
+                }
                 self.lang_override = Some(match self.lang_mode() {
-                    LangMode::Auto => LangMode::En,
-                    LangMode::En => LangMode::Sv,
-                    LangMode::Sv => LangMode::Auto,
+                    LangMode::Auto(..) => LangMode::Single(a),
+                    LangMode::Single(c) if c == a => LangMode::Single(b),
+                    _ => LangMode::Auto(a, b),
                 });
                 self.edit.invalidate_prediction();
-                self.edit.sv_bias = 0.0;
+                self.edit.second_bias = 0.0;
                 self.refresh_suggestions(fx);
                 self.ds_policy();
                 fx.push(Effect::Redraw { layout: true });
@@ -1229,7 +1265,7 @@ impl Session {
                 self.ds_policy();
                 fx.push(Effect::Notice {
                     text: if self.is_private() {
-                        "Private mode on: no learning, no clipboard history, no cloud voice"
+                        "Private mode on: no learning, no clipboard history, no dictation"
                     } else {
                         "Private mode off"
                     }

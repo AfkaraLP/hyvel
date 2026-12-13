@@ -78,7 +78,7 @@ pub enum Action {
     Emoji,
     Clipboard,
     Voice,
-    /// Cycle language mode auto → en → sv.
+    /// Cycle automatic, first and second language.
     Language,
     /// Toggle manual private mode for this session.
     Private,

@@ -24,12 +24,19 @@ already installed package instead of upgrading the workstation on every invocati
 Task-specific tools (JDK, SDK command-line tools, workflow checkers and benchmark
 runner) are installed lazily from `mise.lock` when their task is first used.
 `setup:android` accepts Google's SDK licences and installs exact platform/build-tools
-and NDK package identifiers. `ANDROID_HOME` can point at an existing SDK.
+and NDK package identifiers, plus CMake 3.22.1. `ANDROID_HOME` can point at an existing SDK.
 
 Rust's single version authority is `rust-toolchain.toml`, discovered by Mise.
 Gradle's version authority is its wrapper; AGP is pinned in `android/build.gradle`.
 The committed Mise lock covers the supported platform, including task tools.
 Project-scoped locking does not lock or modify unrelated user-global tools.
+
+The first Android packaging build needs `curl`, `patch` and network access.
+`scripts/build-speech.sh` builds both Android ABIs using the pinned
+[Hex CMake project](../third_party/hex/README.md) and fetches Whisper
+Tiny from Hugging Face. The native archives and weights have pinned
+SHA-256 digests. `mise run speech` stages just those outputs. The JVM test
+lane needs neither CMake nor speech weights.
 
 ## Choose the check
 

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Network is used only by opt-in cloud voice (see VoiceClient). -->
+    <!-- Optional speech model downloads and explicitly enabled cloud dictation. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Dictation only; requested from the settings screen when voice is enabled. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

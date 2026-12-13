@@ -261,9 +261,11 @@ const SILENCED: &str = "The system gave the microphone to another app, such as a
 
 impl Session {
     fn voice_allowed(&self, fx: &mut Vec<Effect>) -> bool {
-        if !self.cfg.voice.enabled || self.cfg.voice.consent_version < VOICE_CONSENT_VERSION {
-            let text =
-                "Cloud voice input is off. Enable it in settings (audio is sent to your provider).";
+        if !self.cfg.voice.enabled
+            || (self.cfg.voice.engine == "cloud"
+                && self.cfg.voice.consent_version < VOICE_CONSENT_VERSION)
+        {
+            let text = "Voice input is off. Choose an engine in Dictation.";
             fx.push(Effect::Notice { text: text.into() });
             fx.push(Effect::OpenSettings {
                 page: "voice".into(),
@@ -661,7 +663,7 @@ impl Session {
                 (Paused::NoSpeech, "No speech was recognized.".into())
             }
             (Phase::Transcribing, VoiceOutcome::Text(text, at_ms)) => {
-                let clean = d.options.mode == "clean";
+                let clean = d.options.engine == "cloud" && d.options.mode == "clean";
                 self.voice_save(text.trim().into(), at_ms, clean, &mut fx);
                 return fx;
             }
@@ -1121,6 +1123,12 @@ impl Session {
             });
             return fx;
         };
+        if r.options.engine != self.cfg.voice.engine {
+            fx.push(Effect::Notice {
+                text: "The draft belongs to another dictation engine".into(),
+            });
+            return fx;
+        }
         let phase = if r.phase == "audio" {
             Phase::Paused(Paused::Held)
         } else {

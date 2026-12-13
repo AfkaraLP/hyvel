@@ -6,7 +6,7 @@
 
 use super::TEXT;
 use super::typing_features::{H, commit, edits, rb};
-use crate::config::Config;
+use crate::config::{Config, Vibration};
 use crate::dataset::{MotionAction, RawSample};
 use crate::effect::{Effect, HapticKind};
 use crate::snapshot::snapshot;
@@ -56,14 +56,14 @@ fn a_key_clicks_as_it_goes_down_and_ticks_when_lifted_after_200_ms() {
 
 #[test]
 fn the_vibration_style_reaches_every_haptic_and_unknown_styles_fall_back() {
-    let mut h = H::cfg(|c| c.vibration_style = "phone".into());
+    let mut h = H::cfg(|c| c.vibration_style = Vibration::Phone);
     let a = super::centre(&h.s, "a");
     let fx = ev(&mut h, MotionAction::Down, 0, a, 10_000);
     assert!(
         fx.iter().any(|e| matches!(
             e,
             Effect::Haptic {
-                phone: true,
+                style: Vibration::Phone,
                 strength: 25,
                 ..
             }
@@ -71,7 +71,19 @@ fn the_vibration_style_reaches_every_haptic_and_unknown_styles_fall_back() {
         "{fx:?}"
     );
     let c = Config::parse(r#"{"vibration_style":"buzz"}"#).unwrap();
-    assert_eq!(c.vibration_style, "hyvel");
+    assert_eq!(c.vibration_style, Vibration::Hyvel);
+    let mut h = H::cfg(|c| {
+        c.release_tick = false;
+        c.gesture_ticks = false;
+        c.cursor_speed = 200;
+    });
+    ev(&mut h, MotionAction::Down, 0, a, 11_000);
+    assert!(haptics(&ev(&mut h, MotionAction::Up, 0, a, 11_220)).is_empty());
+    let (x, y) = super::centre(&h.s, "space");
+    ev(&mut h, MotionAction::Down, 0, (x, y), 12_000);
+    let fx = ev(&mut h, MotionAction::Move, 0, (x - 30.0 * DP, y), 12_300);
+    assert_eq!(moves(&fx), "LLL");
+    assert!(haptics(&fx).is_empty());
 }
 
 // ---- where spaces go -----------------------------------------------------
@@ -401,7 +413,7 @@ fn held_delete_pauses_at_the_boundary_then_removes_words_at_a_steady_pace() {
         fx = next;
     }
     // "three" a character at a time, then "two " and "one " whole.
-    assert_eq!(delays, [400, 50, 50, 50, 50, 900, 500, 500, 500]);
+    assert_eq!(delays, [400, 50, 50, 50, 50, 1400, 500, 500, 500]);
     assert_eq!(deleted, [1, 1, 1, 1, 1, 4, 4]);
     assert_eq!(ticks, 2, "a tick per word");
     let fx = ev(&mut h, MotionAction::Up, 0, (x, y), t);
@@ -415,7 +427,7 @@ fn held_delete_pauses_at_the_boundary_then_removes_words_at_a_steady_pace() {
 fn the_hold_delay_and_delete_speed_settings_time_held_keys() {
     let mut h = field("one two three");
     let mut cfg = crate::config::Config::default_config();
-    (cfg.hold_ms, cfg.delete_rate) = (200, 40);
+    (cfg.hold_ms, cfg.delete_rate, cfg.word_delete_ms) = (200, 40, 1500);
     h.s.set_config(cfg);
     let (e, delete) = (super::centre(&h.s, "e"), super::centre(&h.s, "Backspace"));
     let fx = ev(&mut h, MotionAction::Down, 0, e, 1000);
@@ -430,6 +442,22 @@ fn the_hold_delay_and_delete_speed_settings_time_held_keys() {
     }
     // "three" and the menu's "|" a character at a time, then "two " whole.
     assert_eq!(delays, [300, 25, 25, 25, 25, 25, 1075, 400]);
+}
+
+#[test]
+fn letters_only_never_switches_to_word_deletion() {
+    let mut h = field("one two");
+    let mut cfg = Config::default_config();
+    cfg.word_delete_ms = 0;
+    h.s.set_config(cfg);
+    let at = super::centre(&h.s, "Backspace");
+    let mut fx = ev(&mut h, MotionAction::Down, 0, at, 1000);
+    for t in (1000..8000).step_by(1000) {
+        let (delay, next) = fire(&mut h, &fx, t);
+        assert_eq!(delay, if t == 1000 { 400 } else { 50 });
+        assert!(!haptics(&next).contains(&HapticKind::Tick));
+        fx = next;
+    }
 }
 
 #[test]

@@ -120,7 +120,7 @@ fn private_mode_records_nothing_and_leaving_it_fails_closed() {
     h.type_word("ab");
     h.key("space");
     // The open word is discarded when private mode starts.
-    h.type_word("secret");
+    h.type_word("velvet");
     h.key_toolbar("private");
     h.type_word("pin");
     h.key("space");
@@ -130,7 +130,7 @@ fn private_mode_records_nothing_and_leaving_it_fails_closed() {
     let all = take(&mut h);
     let text = json(&all);
     assert!(text.contains("\"composing\":\"ok\""));
-    for secret in ["\"sec", "ret\"", "\"pin"] {
+    for secret in ["\"vel", "vet\"", "\"pin"] {
         assert!(!text.contains(secret), "{secret} leaked: {text}");
     }
     // What was discarded leaves no gap in the numbering either.
@@ -175,13 +175,13 @@ fn holding_the_mark_pauses_recording_for_a_while() {
     on(&mut h);
     h.type_word("ab");
     h.key("space");
-    h.type_word("sec");
+    h.type_word("vel");
     let fx = h.s.dataset_hold(true, h.t);
     let until = h.t + HOLD_MS;
     let token = super::deadline(&fx, HOLD_MS as u32);
     assert!(fx.iter().any(|e| matches!(e, Effect::Status { status }
         if status.dataset == "held" && status.dataset_until == Some(until))));
-    h.type_word("ret");
+    h.type_word("vet");
     h.key("space");
     // A session replaced after an error stays paused.
     assert_eq!(h.s.reset_from().dataset_state(), "held");
@@ -196,7 +196,7 @@ fn holding_the_mark_pauses_recording_for_a_while() {
     assert_eq!(t[pause + 1], "context", "{t:?}");
     let text = json(&all);
     assert!(text.contains("\"composing\":\"ok\""), "{text}");
-    for secret in ["\"sec", "ret\""] {
+    for secret in ["\"vel", "vet\""] {
         assert!(!text.contains(secret), "{secret} leaked: {text}");
     }
 

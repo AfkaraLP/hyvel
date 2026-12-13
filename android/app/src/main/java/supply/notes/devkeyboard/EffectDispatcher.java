@@ -66,7 +66,7 @@ final class EffectDispatcher {
         default void scheduleTimer(long token, long delayMs) {}
         default void cancelTimer(long token) {}
         /** `sound`: also the key click, which follows the phone's touch sounds. */
-        default void haptic(String kind, int strength, boolean phone, boolean sound) {}
+        default void haptic(String kind, int strength, String style, boolean sound) {}
         default void candidates(JSONArray items, int autocorrect, long strip) {}
         default void suggest(long request) {}
         /** Decode a swipe off the main thread (newest only). */
@@ -206,7 +206,7 @@ final class EffectDispatcher {
                         case "read_context": readContext = true; break;
                         case "schedule_timer": t.scheduleTimer(e.getLong("token"), e.getLong("delay_ms")); break;
                         case "cancel_timer": t.cancelTimer(e.getLong("token")); break;
-                        case "haptic": t.haptic(e.getString("kind"), e.getInt("strength"), e.optBoolean("phone"), e.optBoolean("sound")); break;
+                        case "haptic": t.haptic(e.getString("kind"), e.getInt("strength"), e.getString("style"), e.optBoolean("sound")); break;
                         case "candidates":
                             t.candidates(e.getJSONArray("items"), e.isNull("autocorrect") ? -1 : e.getInt("autocorrect"),
                                     e.optLong("strip", 0));

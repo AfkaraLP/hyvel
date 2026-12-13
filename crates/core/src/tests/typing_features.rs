@@ -340,3 +340,31 @@ fn voice_needs_consent_and_never_records_in_private_or_after_hiding() {
     );
     assert!(h.s.voice_result(ticket, VoiceOutcome::Limit).is_empty());
 }
+
+#[test]
+fn shortcuts_type_the_operator_as_one_literal_key() {
+    let mut h = H::cfg(|c| {
+        c.arrangement = "workman".into();
+        c.shortcuts.insert("sym:@".into(), "=>".into());
+    });
+    h.key("?123");
+    assert!(h.key("=>").contains(&commit("=>")));
+}
+
+#[test]
+fn choosing_offline_is_not_cloud_consent_and_drafts_never_change_engine() {
+    let mut local = Config::default();
+    local.voice.engine = "tiny".into();
+    local = local.with_voice_consent(true);
+    assert!(crate::voice_api::url(&local.voice, false).is_err());
+    let mut cloud = local.clone();
+    cloud.voice.engine = "cloud".into();
+    assert!(Config::parse(&cloud.to_json()).is_err());
+    let mut h = H::cfg(|c| *c = local);
+    let ticket = voice_ticket(&h.key_toolbar("voice"));
+    assert!(
+        h.s.set_config(cloud.with_voice_consent(true))
+            .contains(&Effect::VoiceCancel { ticket })
+    );
+    assert!(h.s.voice_result(ticket, VoiceOutcome::Limit).is_empty());
+}

@@ -369,6 +369,12 @@ pub(crate) fn is_abbreviation(lower: &str) -> bool {
 pub(crate) fn sentence_starters(language: &str) -> &'static [&'static str] {
     match language {
         "en" => &["I", "the", "I'm"],
+        "es" => &["yo", "el", "la"],
+        "de" => &["ich", "das", "die"],
+        "nb" => &["jeg", "det", "vi"],
+        "fr" => &["je", "le", "la"],
+        "it" => &["io", "il", "la"],
+        "pt" => &["eu", "o", "a"],
         "sv" => &["jag", "det", "vi"],
         _ => &[],
     }
@@ -376,6 +382,12 @@ pub(crate) fn sentence_starters(language: &str) -> &'static [&'static str] {
 pub(crate) fn clause_starters(language: &str) -> &'static [&'static str] {
     match language {
         "en" => &["I", "but", "and"],
+        "es" => &["que", "pero", "y"],
+        "de" => &["und", "aber", "ich"],
+        "nb" => &["og", "men", "jeg"],
+        "fr" => &["et", "mais", "je"],
+        "it" => &["e", "ma", "che"],
+        "pt" => &["e", "mas", "que"],
         "sv" => &["och", "men", "jag"],
         _ => &[],
     }
@@ -383,6 +395,12 @@ pub(crate) fn clause_starters(language: &str) -> &'static [&'static str] {
 pub(crate) fn common_words(language: &str) -> &'static [&'static str] {
     match language {
         "en" => &["the", "to", "and", "a", "I", "of"],
+        "es" => &["de", "que", "y", "la", "el", "en"],
+        "de" => &["und", "die", "der", "ich", "ist", "das"],
+        "nb" => &["og", "i", "det", "er", "på", "som"],
+        "fr" => &["de", "la", "et", "le", "je", "à"],
+        "it" => &["di", "e", "che", "la", "il", "a"],
+        "pt" => &["de", "a", "o", "que", "e", "em"],
         "sv" => &["och", "i", "att", "det", "som", "en"],
         _ => &[],
     }

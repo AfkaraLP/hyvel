@@ -9,13 +9,14 @@ android {
     // display name lives in resources, so renaming never changes either.
     namespace 'supply.notes.devkeyboard'
     compileSdk 36
+    ndkVersion '28.2.13676358'
 
     defaultConfig {
         applicationId 'supply.notes.devkeyboard.dev'
         minSdk 31
         targetSdk 36
-        versionCode 95
-        versionName '0.7.37-alpha'
+        versionCode 96
+        versionName '0.7.38-alpha'
         ndk { abiFilters 'x86_64', 'arm64-v8a' }
     }
 
@@ -58,6 +59,8 @@ android {
         }
     }
 
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir("generated/whisper/assets"))
+    androidResources { noCompress += ['bin'] }
     packagingOptions {
         jniLibs { useLegacyPackaging false }
     }
@@ -71,7 +74,7 @@ dependencies {
     testImplementation 'org.json:json:20240303'
 }
 
-// Native code is built by Cargo, not by AGP's CMake/ndk-build integration.
+// JNI builds run only for packaging and lint, never for JVM tests.
 // Staging (scripts/build-native.sh: both ABIs' libkeyboardcore.so) is a
 // prerequisite of the packaging tasks that
 // consume jniLibs/ and assets/ only -- never of preBuild -- so JVM unit tests
@@ -94,10 +97,21 @@ def stageNative = tasks.register('cargoBuild', Exec) {
     outputs.files(nativeAbis.collect { file("src/main/jniLibs/$it/libkeyboardcore.so") })
         .withPropertyName('stagedNative')
 }
+def speech = tasks.register('speechBuild', Exec) {
+    group = 'build'
+    workingDir repoRoot
+    commandLine 'scripts/build-speech.sh'
+    inputs.files(fileTree(new File(repoRoot, 'third_party/hex/cpp')), new File(repoRoot, 'scripts/build-speech.sh'))
+    inputs.property('ndkHome', providers.environmentVariable('ANDROID_NDK_HOME').orElse(''))
+    outputs.files(nativeAbis.collectMany { abi ->
+        ['speech', 'english'].collect { file("src/main/jniLibs/$abi/libhex${it}.so") }
+    })
+    outputs.file(layout.buildDirectory.file("generated/whisper/assets/whisper-tiny.bin"))
+}
 tasks.configureEach { t ->
     boolean packaging = t.name ==~ /merge\w*(JniLibFolders|Assets)/ && !t.name.contains("Test")
     // Lint reads the staged assets: every lint task, incl. the lint-model
     // writers (generate*LintVitalReportModel), which a clean build runs.
     boolean lint = t.name.toLowerCase().contains('lint') && !t.name.contains('Test')
-    if (packaging || lint) t.dependsOn stageNative
+    if (packaging || lint) t.dependsOn stageNative, speech
 }

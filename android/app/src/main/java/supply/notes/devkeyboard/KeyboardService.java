@@ -46,7 +46,7 @@ public final class KeyboardService extends InputMethodService
     private final EffectDispatcher.Timers timers = new EffectDispatcher.Timers(token -> session("timer", "token", token));
     private long handle;
     private ConfigStore store;
-    private String configToml;
+    private String settingsJson;
     private long configVersion = -1;
     private Haptics tactile;
     private String themePref = "auto";
@@ -129,11 +129,11 @@ public final class KeyboardService extends InputMethodService
         }
         long tLib = SystemClock.uptimeMillis();
         store = new ConfigStore(this);
-        configToml = settings(store.read());
+        settingsJson = settings(store.read());
         long tCfg = SystemClock.uptimeMillis();
         configVersion = store.version();
-        handle = NativeCore.create(configToml);
-        readSettings(configToml);
+        handle = NativeCore.create(settingsJson);
+        readSettings(settingsJson);
         long tSession = SystemClock.uptimeMillis();
         dictation = new Dictation(this);
         clipboard = getSystemService(ClipboardManager.class);
@@ -390,9 +390,9 @@ public final class KeyboardService extends InputMethodService
         // Retire local search and displayed clipboard history before reloading.
         if (panels != null) panels.fieldChanged();
         configVersion = v;
-        configToml = settings(store.read());
-        readSettings(configToml);
-        session("set_config", "settings", configToml);
+        settingsJson = settings(store.read());
+        readSettings(settingsJson);
+        session("set_config", "settings", settingsJson);
         if (keyboard != null) keyboard.requestLayout();
         Log.i(TAG, "settings reloaded");
     }
@@ -640,8 +640,8 @@ public final class KeyboardService extends InputMethodService
     }
 
     @Override
-    public void haptic(String kind, int strength, boolean phone, boolean sound) {
-        if (handle != 0) tactile.play(keyboard, kind, strength, phone, sound);
+    public void haptic(String kind, int strength, String style, boolean sound) {
+        if (handle != 0) tactile.play(keyboard, kind, strength, style, sound);
     }
 
     // ---- suggestions -------------------------------------------------------
@@ -900,11 +900,11 @@ public final class KeyboardService extends InputMethodService
     public String emojiSearchConfig() {
         if (emojiToml != null) return emojiToml;
         try {
-            JSONObject s = new JSONObject(configToml);
+            JSONObject s = new JSONObject(settingsJson);
             if (lastStatus != null) s.put("language", lastStatus.optString("language", "auto"));
             emojiToml = s.toString();
         } catch (JSONException e) {
-            emojiToml = configToml;
+            emojiToml = settingsJson;
         }
         return emojiToml;
     }

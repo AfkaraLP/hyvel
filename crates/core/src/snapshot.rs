@@ -97,9 +97,10 @@ pub fn snapshot(s: &Session) -> Snapshot {
             }
             if key.tap == Action::Space && key.label.is_none() {
                 label = match s.lang_mode() {
-                    crate::predict::LangMode::Auto => "EN · SV".into(),
-                    crate::predict::LangMode::En => "English".into(),
-                    crate::predict::LangMode::Sv => "Svenska".into(),
+                    crate::predict::LangMode::Auto(a, b) => {
+                        format!("{a} · {b}").to_ascii_uppercase()
+                    }
+                    crate::predict::LangMode::Single(c) => crate::typing::title(c).into(),
                 };
             }
             let icon = if key.label.is_none() {
@@ -116,12 +117,15 @@ pub fn snapshot(s: &Session) -> Snapshot {
                 (_, Action::Text(_)) => label.clone(),
                 (_, tap) => tap.spoken(),
             };
-            if key.tap == Action::Space {
-                match s.lang_mode() {
-                    crate::predict::LangMode::En => a11y.push_str(", English"),
-                    crate::predict::LangMode::Sv => a11y.push_str(", Swedish"),
-                    crate::predict::LangMode::Auto => {}
-                }
+            if key.tap == Action::Space
+                && let crate::predict::LangMode::Single(c) = s.lang_mode()
+            {
+                a11y.push_str(", ");
+                a11y.push_str(if c == "sv" {
+                    "Swedish"
+                } else {
+                    crate::typing::title(c)
+                });
             }
             let mut style = match key.tap {
                 Action::Text(_) | Action::Space => 0,
