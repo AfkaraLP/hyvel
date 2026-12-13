@@ -56,10 +56,18 @@ publishes it by hand. The credentialed job does not execute application source
 or build dependencies. It checks the bound manifest and the APK hash before
 draft publication.
 
-Artifacts remain unsigned. Sign offline with your own key before installing.
-This keeps signing keys out of Actions and avoids inventing a production update
-identity. A store distribution pipeline needs its own explicit signing and
-acceptance decision.
+CI artifacts remain unsigned. For public alpha releases, a maintainer
+signs the verified APK offline with the public alpha key. The certificate
+SHA-256 fingerprint for build 96 and its updates is
+`bcaeeaa36a3d9d416445f11020dd5e091655984360799a39af41d206797c8e7a`.
+The private development key signs a separate series of builds. Both use
+the same package name, so Android only accepts updates within each series.
+
+Check the signature, ZIP alignment and every APK entry against the verified
+payload before publication. Publish the signed APK with `SHA256SUMS` and
+`manifest.json`. The manifest identifies the source run, unsigned and
+signed APK digests and public signing certificate. Keep all signing keys
+outside Git and Actions.
 
 No automatic installation, app-store deployment, GitHub Pages site or
 credential upload is part of CI.

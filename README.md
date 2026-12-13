@@ -4,6 +4,7 @@
 <h1 align="center">Hyvel</h1>
 <p align="center">An Android keyboard for typing and dictating offline.</p>
 <p align="center">
+  <a href="https://github.com/notes-supply/hyvel/releases">Download APK</a> ·
   <a href="docs/getting-started.md">Build</a> ·
   <a href="docs/index.md">Docs</a> ·
   <a href="CONTRIBUTING.md">Contribute</a> ·
@@ -61,6 +62,16 @@ surrounding text.
 Clipboard history and the [typing log](docs/personal-dataset.md) are off
 by default. A log export can reconstruct what you typed. Keep it private.
 [Report security issues privately](SECURITY.md).
+
+## Install the public alpha
+
+Download the signed APK from [Releases](https://github.com/notes-supply/hyvel/releases).
+Open Hyvel, tap **Turn on Hyvel** and enable **Hyvel (dev)** in Android
+settings. Return to Hyvel and tap **Choose keyboard**.
+
+Public alpha builds update one another. Android cannot install them over
+a private or self-built copy signed with another key. Uninstalling clears
+your local data.
 
 ## Build and install
 

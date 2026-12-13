@@ -104,6 +104,9 @@ Its own keyboard mode, like emoji: the toolbar and an empty suggestion row
 give it their height (a dictation draft, private mode or a notice keeps the
 suggestion row).
 
+The header uses the toolbar's Paste icon. An underline marks the active
+tab. Each icon has a 48 dp touch target.
+
 - **Paste** uses the same paste as the toolbar and returns to typing. **Back**
   returns without inserting anything. Password fields show only the paste
   prompt. No field means no paste. In both cases the core sends no

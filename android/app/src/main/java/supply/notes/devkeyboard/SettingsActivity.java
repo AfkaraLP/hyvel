@@ -481,11 +481,15 @@ public final class SettingsActivity extends Activity {
         slider(c, "cursor_speed", "Space bar cursor speed", 50, 200, 10, v -> v + "%");
         content.addView(Ui.section(this, theme, "Backspace"));
         c = card(content);
-        slider(c, "delete_rate", "Delete speed", 5, 50, 1, v -> v + " letters/s");
+        slider(c, "delete_rate", "Letter speed", 5, 50, 1, v -> v + " letters/s");
         choice(c, "Switch to whole words", settings.get("word_delete_ms"),
                 v -> set("word_delete_ms", Integer.parseInt(v), true), null,
-                "0", "Never", "1500", "After 1.5 seconds", "2000", "After 2 seconds",
-                "3000", "After 3 seconds", "4000", "After 4 seconds");
+                "0", "Never", "1000", "After 1 second", "1500", "After 1.5 seconds",
+                "2000", "After 2 seconds", "3000", "After 3 seconds", "4000", "After 4 seconds");
+        if (settings.integer("word_delete_ms") != 0) {
+            slider(c, "word_pause_ms", "Extra pause before first word", 0, 500, 50, v -> v == 0 ? "None" : v + " ms");
+            slider(c, "word_delete_rate", "Word speed", 1, 6, 1, v -> v + (v == 1 ? " word/s" : " words/s"));
+        }
         content.addView(Ui.body(this, theme, "Slide left on Backspace to select words. Lift to delete."));
     }
 
@@ -654,7 +658,7 @@ public final class SettingsActivity extends Activity {
                 }
                 @Override public void done() { if (sample != null) preview.clear(); }
             });
-            if (sample != null) preview.load(page == Page.FEEL ? "Try holding backspace" : "");
+            if (sample != null) preview.load(page == Page.FEEL ? "Hold Backspace to try deleting letters and then whole words" : "");
             root.addView(preview.view(), root.indexOfChild(status));
         } else {
             preview.view().setTheme(theme);

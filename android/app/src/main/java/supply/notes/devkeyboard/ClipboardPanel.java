@@ -11,6 +11,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
+import android.widget.Space;
 import android.widget.TextView;
 
 import androidx.recyclerview.widget.GridLayoutManager;
@@ -27,8 +28,9 @@ final class ClipboardPanel extends LinearLayout {
     private final KeyboardService host;
     private final Theme theme;
     private final TextView[] tabs;
-    private final TextView paste, message;
-    private final Strips.IconButton more;
+    private final TextView message;
+    private final Strips.IconButton more, paste;
+    private final int accent;
     private RecyclerView grid;
     private PopupMenu menu;
     private JSONArray recent, pinned, voice, rows;
@@ -46,27 +48,25 @@ final class ClipboardPanel extends LinearLayout {
         setBackgroundColor(theme.background);
         setAccessibilityPaneTitle("Clipboard");
         LinearLayout bar = Ui.row(ctx);
-        bar.setPadding(0, dp(4), dp(8), dp(4));
+        accent = Theme.contrast(theme.accent, theme.background) >= 4.5 ? theme.accent : theme.stripText;
         bar.addView(icon("back", "Back to keyboard", theme.stripText, v -> host.toolbar("close-panel")));
-        tabs = new TextView[] {label("Recent"), label("Pinned"), label("Voice")};
+        tabs = new TextView[] {tab("Recent"), tab("Pinned"), tab("Voice")};
         for (int i = 0; i < tabs.length; i++) {
             int tab = i;
             String name = i == RECENT ? "Recent copies and dictations" : i == VOICE ? "Recent dictations" : "Pinned clips";
             bar.addView(Ui.tap(tabs[i], name, v -> {
                 if (page != tab) select(tab);
-            }), new LayoutParams(0, dp(48), 1));
+            }), new LayoutParams(WRAP, dp(48)));
         }
-        more = icon("more", "Clipboard options", theme.stripText, this::options);
+        bar.addView(new Space(ctx), new LayoutParams(0, 0, 1));
+        more = icon("more", "Clipboard options", theme.stripSecondary, this::options);
         bar.addView(more);
-        paste = Ui.tap(label("Paste"), "Paste the current clipboard", v -> {
-            if (closed) return;
+        paste = icon("paste", "Paste the current clipboard", accent, v -> {
             host.session("toolbar", "action", "paste");
             if (!closed) host.toolbar("close-panel");
         });
         paste.setOnLongClickListener(v -> !closed && host.pasteShareLink());
-        paste.setBackground(Ui.rounded(theme.accent, 0, dp(theme.radius), 0));
-        paste.setTextColor(theme.onAccent);
-        bar.addView(paste, dp(62), dp(48));
+        bar.addView(paste);
         addView(bar);
         message = Ui.label(ctx, "", 15, theme.stripText);
         message.setGravity(Gravity.CENTER);
@@ -75,9 +75,17 @@ final class ClipboardPanel extends LinearLayout {
     }
 
     /** Header labels share the fixed scale of the strip. Previews follow the phone. */
-    private TextView label(String name) {
-        TextView t = Ui.label(ctx, name, 14, theme.stripText);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+    private TextView tab(String name) {
+        TextView t = new TextView(ctx) {
+            @Override protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                if (!isSelected()) return;
+                float x = getWidth() / 2f, y = getHeight() - dp(7);
+                canvas.drawRoundRect(x - dp(12), y, x + dp(12), y + dp(2), dp(1), dp(1), getPaint());
+            }
+        };
+        t.setText(name);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
         t.setTypeface(Theme.inter(ctx, 500));
         t.setSingleLine();
         t.setGravity(Gravity.CENTER);
@@ -140,8 +148,7 @@ final class ClipboardPanel extends LinearLayout {
         for (int i = 0; i < tabs.length; i++) {
             TextView t = tabs[i];
             t.setSelected(i == page);
-            t.setTextColor(i == page ? theme.keyText : theme.stripSecondary);
-            t.setBackground(i == page ? Ui.rounded(theme.key, 0, dp(theme.radius), 0) : null);
+            t.setTextColor(i == page ? accent : theme.stripSecondary);
         }
         boolean empty = !blocked.isEmpty() || rows.length() == 0;
         message.setVisibility(empty ? VISIBLE : GONE);
@@ -175,6 +182,11 @@ final class ClipboardPanel extends LinearLayout {
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        // Keep the tabs together on a foldable. Only narrow windows need the full row.
+        int count = 0;
+        for (TextView tab : tabs) if (tab.getVisibility() == VISIBLE) count++;
+        int room = MeasureSpec.getSize(widthSpec) - dp(48) * (more.getVisibility() == VISIBLE ? 3 : 2);
+        for (TextView tab : tabs) tab.getLayoutParams().width = Math.min(dp(72), Math.max(0, room / count));
         if (grid != null) {
             float scale = getResources().getConfiguration().fontScale;
             int span = MeasureSpec.getSize(widthSpec) / Ui.dp(ctx, 300 * Math.max(1, scale));

@@ -38,10 +38,7 @@ const RELEASE_TICK_MS: u64 = 200;
 // Delete, as hex's (KeyboardLayout.kt, DeleteSlide.kt; Gboard's numbers):
 // a slide left selects the word before the cursor after 53 dp, one more
 // every 36 dp; a press that moved 32 dp left types no delete; held within
-// 8 dp it repeats characters. Give the thumb time to lift after the
-// last letter, even with a short hold delay or a fast character rate.
-const DELETE_WORD_PAUSE_MS: u32 = 750;
-const DELETE_WORD_MIN_MS: u32 = 400;
+// 8 dp it repeats characters.
 const DELETE_START_DP: f32 = 53.0;
 const DELETE_STEP_DP: f32 = 36.0;
 const DELETE_CANCEL_DP: f32 = 32.0;
@@ -89,7 +86,7 @@ pub(super) enum Phase {
         farthest: i32,
         /// Holding deleted: the lift types nothing more.
         repeated: bool,
-        /// Once the first word is gone, repeat by word.
+        /// Repeat by word after the first eligible boundary.
         by_word: bool,
         /// Words a slide selects; `None` before it starts.
         words: Option<usize>,
@@ -945,8 +942,8 @@ impl Session {
         );
     }
 
-    /// One letter at a time through the first word, a pause, then a
-    /// predictable pace. The slide can still take whole words immediately.
+    /// Keep deleting letters until a word ends after the configured delay.
+    /// Only that boundary gets the extra pause, so a short word never stalls a hold.
     fn delete_repeat(&mut self, p: &Pointer, now_ms: u64, fx: &mut Vec<Effect>) {
         let Phase::Deleting {
             mut by_word,
@@ -958,9 +955,7 @@ impl Session {
             return;
         };
         self.dataset.touch_repeat(p.id);
-        let char_ms = 1000 / self.cfg.delete_rate.max(1);
-        let word_ms = (char_ms * 10).max(DELETE_WORD_MIN_MS);
-        let mut delay = word_ms;
+        let mut delay = 1000 / self.cfg.word_delete_rate.max(1);
         if by_word {
             self.ds_cause(p.id, &Action::Backspace, Via::WordRepeat);
             match self.delete_word(fx) {
@@ -971,18 +966,18 @@ impl Session {
             self.dataset.end_cause();
         }
         if !by_word {
-            let letter = self.ends_in_word();
+            let switch = self.cfg.word_delete_ms;
+            let eligible = switch != 0
+                && now_ms.saturating_sub(p.down_ms) >= u64::from(switch)
+                && self.ends_in_word();
             self.ds_cause(p.id, &Action::Backspace, Via::Repeat);
             self.perform(&Action::Backspace, now_ms, fx);
             self.dataset.end_cause();
-            by_word = self.cfg.word_delete_ms != 0 && letter && self.at_word_boundary();
-            delay = if by_word {
-                let elapsed = now_ms.saturating_sub(p.down_ms);
-                let remaining = u64::from(self.cfg.word_delete_ms).saturating_sub(elapsed) as u32;
-                word_ms.max(DELETE_WORD_PAUSE_MS).max(remaining)
-            } else {
-                char_ms
-            };
+            by_word = eligible && self.at_word_boundary();
+            delay = 1000 / self.cfg.delete_rate.max(1);
+            if by_word {
+                delay += self.cfg.word_pause_ms;
+            }
         }
         let timer = self.schedule(TimerPurpose::Repeat(p.id), delay, fx);
         self.set_phase(
