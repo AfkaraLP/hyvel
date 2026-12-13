@@ -1,0 +1,428 @@
+//! The user's settings: the few things a person changes, with good
+//! defaults. Stored as JSON by the host; unknown keys are ignored and missing
+//! ones take their defaults, so there are no schema versions or migrations.
+//! Everything else is a constant where it is used.
+
+use serde::{Deserialize, Serialize};
+
+/// Maximum size of the user's cleanup instructions (Unicode characters).
+pub const MAX_CLEANUP_PROMPT_CHARS: usize = 8192;
+/// Version of the cloud-voice disclosure; a newer one asks again.
+pub const VOICE_CONSENT_VERSION: u32 = 1;
+/// Keyboard size steps (Settings › Layout › Keyboard size): each is the row
+/// step as a share of the screen's normal one; the gaps between rows stay.
+pub const KEYBOARD_SIZES: [f32; 7] = [0.75, 0.83, 0.92, 1.0, 1.08, 1.17, 1.25];
+/// Hold delay in ms: AOSP LatinIME's range (its default, 300, is `hold_ms`'s).
+pub const HOLD_MS: (u32, u32) = (100, 700);
+/// Held Delete, characters a second (20: a delete every 50 ms, LatinIME's).
+pub const DELETE_RATE: (u32, u32) = (5, 50);
+/// Settings › Layout › Theme: the phone's light or dark, its wallpaper
+/// colours, Hyvel's light and dark, hex's key palettes, Catppuccin, Tokyo
+/// Night and developer themes; a family's own name follows the phone's
+/// night mode (Theme.java, which `ThemeTest` checks against this list).
+#[rustfmt::skip] // a table: one-per-line would hide the families
+pub const THEMES: &[&str] = &[
+    "auto", "dynamic", "light", "dark", "white", "black", "navy", "forest", "ember", "burgundy",
+    "catppuccin", "catppuccin-latte", "catppuccin-frappe", "catppuccin-macchiato", "catppuccin-mocha",
+    "tokyonight", "tokyonight-day", "tokyonight-storm", "tokyonight-moon", "tokyonight-night",
+    "dracula", "nord", "onedark", "kanagawa", "gruvbox", "gruvbox-light", "gruvbox-dark", "solarized",
+    "solarized-light", "solarized-dark", "rosepine", "rosepine-dawn", "rosepine-main", "rosepine-moon",
+    "everforest", "everforest-light", "everforest-dark",
+];
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(default)]
+pub struct Config {
+    /// auto | en | sv
+    pub language: String,
+    /// Conservative: an unknown word with one clear correction; backspace
+    /// right after restores what was typed.
+    pub autocorrect: bool,
+    /// Slide across the letters to type a word (text fields only).
+    pub swipe: bool,
+    /// Adaptive touch: learn where you tap each letter key, and read taps
+    /// with your own key centres once they fit better.
+    pub learn_touch: bool,
+    /// Allow more drift on rapid taps and tune it from picks and undos.
+    pub fast_taps: bool,
+    /// A word you keep after undoing its correction becomes one of yours;
+    /// a correction undone twice is no longer made.
+    pub learn_words: bool,
+    /// Recent copies (an hour, in memory) and pinned ones; off deletes both.
+    pub clipboard_history: bool,
+    /// Vibration strength in percent; 0 is off.
+    pub haptics: u32,
+    /// hyvel (a tuned click on press, a tick on release) | phone (the
+    /// phone's own keyboard vibration: Samsung's on One UI).
+    pub vibration_style: String,
+    /// Key clicks, which follow the phone's touch-sound setting.
+    pub key_sound: bool,
+    /// How long a key is held before its menu opens (ms); Delete and the
+    /// arrows start repeating 100 ms later.
+    pub hold_ms: u32,
+    /// Held Delete's characters a second; its whole words keep pace.
+    pub delete_rate: u32,
+    /// Digits above the letters.
+    pub number_row: bool,
+    /// Two halves on a wide (unfolded) screen.
+    pub unfolded_split: bool,
+    /// An index into [`KEYBOARD_SIZES`]; 3 is the screen's normal size.
+    pub keyboard_size: usize,
+    /// One of [`THEMES`]; the host resolves it to colours.
+    pub theme: String,
+    /// What differs from the preset (Theme.java's keys, values as text);
+    /// the host ignores what it does not know.
+    pub theme_custom: serde_json::Map<String, serde_json::Value>,
+    pub voice: Voice,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            language: "auto".into(),
+            autocorrect: true,
+            swipe: true,
+            learn_touch: true,
+            fast_taps: false,
+            learn_words: true,
+            clipboard_history: false,
+            haptics: 25,
+            vibration_style: "hyvel".into(),
+            key_sound: true,
+            hold_ms: 300,
+            delete_rate: 20,
+            number_row: true,
+            unfolded_split: false,
+            keyboard_size: 3,
+            theme: "auto".into(),
+            theme_custom: serde_json::Map::new(),
+            voice: Voice::default(),
+        }
+    }
+}
+
+/// Cloud dictation's options, all on the settings screen: the provider,
+/// models, language, clean-up (and its speed) and its prompt. Lengths and
+/// deadlines are constants (`voice_api`).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(default)]
+pub struct Voice {
+    pub enabled: bool,
+    /// Version of the provider disclosure the user accepted (0 = none).
+    pub consent_version: u32,
+    pub endpoint: String,
+    pub model: String,
+    /// literal | clean. Cleanup is an additional text request to the same endpoint.
+    pub mode: String,
+    pub cleanup_model: String,
+    /// auto inherits the provider project tier; fast opts direct OpenAI Luna into Fast mode.
+    pub cleanup_service_tier: String,
+    /// Empty uses the built-in prompt; a custom prompt replaces its editing guidance.
+    pub cleanup_prompt: String,
+    /// auto | en | sv | en_sv; independent of the typing language.
+    pub languages: String,
+}
+
+impl Default for Voice {
+    fn default() -> Self {
+        Voice {
+            enabled: false,
+            consent_version: 0,
+            endpoint: "https://api.openai.com/v1".into(),
+            model: "gpt-transcribe".into(),
+            mode: "literal".into(),
+            cleanup_model: "gpt-6-luna".into(),
+            cleanup_service_tier: "auto".into(),
+            cleanup_prompt: String::new(),
+            languages: "auto".into(),
+        }
+    }
+}
+
+impl Voice {
+    /// Why these options cannot be used, or `None`.
+    pub fn problem(&self) -> Option<String> {
+        let choice = |field: &str, value: &str, options: &[&str]| {
+            (!options.contains(&value))
+                .then(|| format!("voice.{field}: one of {}", options.join(", ")))
+        };
+        let model = |field: &str, value: &str| {
+            let ok = !value.is_empty()
+                && value.len() <= 64
+                && value
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_.:/".contains(c));
+            (!ok).then(|| format!("voice.{field}: 1–64 characters: letters, digits, - _ . : /"))
+        };
+        normalize_endpoint(&self.endpoint)
+            .err()
+            .map(|e| format!("voice.endpoint: {e}"))
+            .or_else(|| model("model", &self.model))
+            .or_else(|| model("cleanup_model", &self.cleanup_model))
+            .or_else(|| choice("mode", &self.mode, &["literal", "clean"]))
+            .or_else(|| choice("cleanup_service_tier", &self.cleanup_service_tier, &["auto", "fast"]))
+            .or_else(|| choice("languages", &self.languages, &["auto", "en", "sv", "en_sv"]))
+            .or_else(|| {
+                (!valid_multiline(&self.cleanup_prompt, MAX_CLEANUP_PROMPT_CHARS)).then(|| {
+                    format!("voice.cleanup_prompt: at most {MAX_CLEANUP_PROMPT_CHARS} characters; no control characters except line breaks and tabs")
+                })
+            })
+            .or_else(|| {
+                (self.enabled && self.consent_version < VOICE_CONSENT_VERSION)
+                    .then(|| "voice.enabled: turn voice input on in settings to accept the disclosure".into())
+            })
+    }
+}
+
+/// Endpoint policy: HTTPS, or plain HTTP only to loopback (local testing).
+/// No credentials, query or fragment in the URL. Returns the normalised
+/// base without a trailing slash.
+pub fn normalize_endpoint(s: &str) -> Result<String, String> {
+    let s = s.trim().trim_end_matches('/');
+    let (scheme, rest) = s
+        .split_once("://")
+        .ok_or("endpoint must start with https://")?;
+    let host_port = rest.split('/').next().unwrap_or("");
+    let host = host_port.rsplit_once(':').map_or(host_port, |(h, _)| h);
+    let loopback = matches!(host, "localhost" | "127.0.0.1" | "[::1]");
+    match scheme {
+        "https" => {}
+        "http" if loopback => {}
+        _ => {
+            return Err(
+                "endpoint must use https:// (plain http only for localhost testing)".into(),
+            );
+        }
+    }
+    if host.is_empty()
+        || rest.contains(['@', '?', '#', ' ', '\\'])
+        || s.chars().any(char::is_control)
+    {
+        return Err("endpoint must be a plain URL without credentials, query or fragment".into());
+    }
+    if rest.split('/').skip(1).any(|seg| seg == ".." || seg == ".") {
+        return Err("endpoint path must not contain dot segments".into());
+    }
+    Ok(format!("{scheme}://{rest}"))
+}
+
+pub(crate) fn valid_multiline(s: &str, max_chars: usize) -> bool {
+    s.chars().count() <= max_chars
+        && !s
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+}
+
+impl Config {
+    pub fn default_config() -> Config {
+        Config::default()
+    }
+
+    /// Stored settings: a value out of range takes its default; dictation
+    /// options that cannot be used are the reason they are not accepted.
+    pub fn parse(src: &str) -> Result<Config, String> {
+        let mut c: Config = serde_json::from_str(src).map_err(|e| e.to_string())?;
+        c.sanitize();
+        match c.voice.problem() {
+            Some(p) => Err(p),
+            None => Ok(c),
+        }
+    }
+
+    fn sanitize(&mut self) {
+        let d = Config::default();
+        let keep = |v: &mut String, options: &[&str], default: &str| {
+            if !options.contains(&v.as_str()) {
+                *v = default.into();
+            }
+        };
+        keep(&mut self.language, &["auto", "en", "sv"], &d.language);
+        keep(&mut self.theme, THEMES, &d.theme);
+        self.theme_custom
+            .retain(|k, v| k.len() <= 16 && v.as_str().is_some_and(|v| v.len() <= 8));
+        if self.theme_custom.len() > 16 {
+            self.theme_custom.clear();
+        }
+        keep(
+            &mut self.vibration_style,
+            &["hyvel", "phone"],
+            &d.vibration_style,
+        );
+        self.haptics = self.haptics.min(100);
+        self.hold_ms = self.hold_ms.clamp(HOLD_MS.0, HOLD_MS.1);
+        self.delete_rate = self.delete_rate.clamp(DELETE_RATE.0, DELETE_RATE.1);
+        self.keyboard_size = self.keyboard_size.min(KEYBOARD_SIZES.len() - 1);
+    }
+
+    #[expect(clippy::expect_used, reason = "plain data always serializes")]
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("settings serialize")
+    }
+
+    /// Accept (or withdraw) the cloud voice disclosure: voice input on or off.
+    pub fn with_voice_consent(&self, accepted: bool) -> Config {
+        let mut c = self.clone();
+        c.voice.consent_version = if accepted { VOICE_CONSENT_VERSION } else { 0 };
+        c.voice.enabled = accepted;
+        c
+    }
+
+    /// The settings a person chose in the old configuration file (any
+    /// schema version; read once on the first start after the upgrade).
+    /// Everything else, the layouts included, starts from the defaults.
+    pub fn carry_over(old: &str) -> Config {
+        let mut c = Config::default();
+        let Ok(old) = old.parse::<toml::Table>() else {
+            return c;
+        };
+        let get = |path: &str| {
+            let (section, key) = path.split_once('.')?;
+            old.get(section)?.get(key)
+        };
+        let text = |path: &str, into: &mut String| {
+            if let Some(v) = get(path).and_then(toml::Value::as_str) {
+                *into = v.into();
+            }
+        };
+        let flag = |path: &str, into: &mut bool| {
+            if let Some(v) = get(path).and_then(toml::Value::as_bool) {
+                *into = v;
+            }
+        };
+        text("language.mode", &mut c.language);
+        flag("typing.autocorrect", &mut c.autocorrect);
+        flag("typing.swipe", &mut c.swipe);
+        flag("clipboard.history", &mut c.clipboard_history);
+        flag("appearance.number_row", &mut c.number_row);
+        text("appearance.theme", &mut c.theme);
+        // Only an explicit old split choice; the default is one full-width keyboard.
+        c.unfolded_split = get("appearance.mode").and_then(toml::Value::as_str) == Some("split");
+        c.haptics = match get("feedback.haptics") {
+            Some(toml::Value::Integer(p)) => (*p).clamp(0, 100) as u32,
+            Some(toml::Value::String(s)) if s == "off" => 0,
+            Some(toml::Value::String(s)) if s == "medium" => 55,
+            Some(toml::Value::String(s)) if s == "strong" => 100,
+            _ => c.haptics,
+        };
+        let v = &mut c.voice;
+        flag("voice.enabled", &mut v.enabled);
+        if let Some(n) = get("voice.consent_version").and_then(toml::Value::as_integer) {
+            v.consent_version = n.clamp(0, u32::MAX as i64) as u32;
+        }
+        text("voice.endpoint", &mut v.endpoint);
+        text("voice.model", &mut v.model);
+        text("voice.languages", &mut v.languages);
+        text("voice.mode", &mut v.mode);
+        text("voice.cleanup_model", &mut v.cleanup_model);
+        text("voice.cleanup_service_tier", &mut v.cleanup_service_tier);
+        text("voice.cleanup_prompt", &mut v.cleanup_prompt);
+        c.sanitize();
+        if c.voice.problem().is_some() {
+            c.voice = Voice::default();
+        }
+        c
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_round_trip_and_ignore_what_they_do_not_know() {
+        let c = Config::default_config();
+        assert_eq!(Config::parse(&c.to_json()).unwrap(), c);
+        let c = Config::parse(
+            r#"{"swipe": false, "theme": "purple", "keyboard_size": 99, "hold_ms": 5, "delete_rate": 30, "profiles": {}}"#,
+        )
+        .unwrap();
+        assert!(!c.swipe);
+        assert_eq!((c.theme.as_str(), c.keyboard_size), ("auto", 6));
+        assert_eq!((c.hold_ms, c.delete_rate), (100, 30));
+        let c = Config::parse(
+            r#"{"theme": "catppuccin-mocha", "theme_custom": {"accent": "89b4fa", "radius": 4, "x": "y"}}"#,
+        )
+        .unwrap();
+        assert_eq!(c.theme, "catppuccin-mocha", "a preset is kept");
+        assert_eq!(
+            serde_json::Value::Object(c.theme_custom.clone()).to_string(),
+            r#"{"accent":"89b4fa","x":"y"}"#,
+            "changes are kept as text; the host skips keys it does not know"
+        );
+        assert!(Config::parse(r#"{"voice": {"endpoint": "http://example.com"}}"#).is_err());
+        assert!(
+            Config::parse(r#"{"voice": {"enabled": true}}"#).is_err(),
+            "no consent"
+        );
+        assert!(
+            Config::parse(&c.with_voice_consent(true).to_json())
+                .unwrap()
+                .voice
+                .enabled
+        );
+        assert_eq!(
+            normalize_endpoint("https://example.com/v1/").as_deref(),
+            Ok("https://example.com/v1")
+        );
+        assert!(normalize_endpoint("http://localhost:8080/v1").is_ok());
+        for bad in [
+            "http://example.com",
+            "https://user@example.com",
+            "https://x.com/v1?k=1",
+            "https://x.com/../v1",
+        ] {
+            assert!(normalize_endpoint(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_old_file_carries_over_only_what_a_person_chose() {
+        let old = r#"
+            version = 26
+            [appearance]
+            mode = "compact"
+            number_row = false
+            theme = "dark"
+            key_height_dp = 60
+            [feedback]
+            haptics = 70
+            [typing]
+            autocorrect = false
+            word_suffix = "x"
+            [language]
+            mode = "sv"
+            [clipboard]
+            history = true
+            [voice]
+            enabled = true
+            consent_version = 1
+            endpoint = "https://example.com/v1"
+            mode = "clean"
+            cleanup_prompt = "Keep my style."
+            review_before_insert = true
+            [layout]
+            name = "mine"
+        "#;
+        let c = Config::carry_over(old);
+        assert_eq!(c.language, "sv");
+        assert!(
+            !c.autocorrect && c.swipe && c.clipboard_history && !c.number_row && !c.unfolded_split
+        );
+        assert_eq!(
+            (c.theme.as_str(), c.haptics, c.keyboard_size),
+            ("dark", 70, 3)
+        );
+        assert!(c.voice.enabled);
+        assert_eq!(c.voice.endpoint, "https://example.com/v1");
+        assert_eq!(
+            (c.voice.mode.as_str(), c.voice.cleanup_prompt.as_str()),
+            ("clean", "Keep my style.")
+        );
+        assert_eq!(Config::carry_over("not toml ["), Config::default());
+        assert_eq!(
+            Config::carry_over("[feedback]\nhaptics = \"strong\"\n[voice]\nendpoint = \"ftp://x\"")
+                .haptics,
+            100
+        );
+    }
+}

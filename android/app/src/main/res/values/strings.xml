@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hyvel (dev)</string>
+    <string name="settings_title">Hyvel settings</string>
+    <string name="subtype_en_sv">English / Swedish (QWERTY)</string>
+    <string name="keyboard_description">Hyvel keyboard</string>
+    <string name="vocab_operation_pending">Operation in progress…</string>
+    <string name="vocab_preview_cancelled">Preview cancelled; vocabulary unchanged.</string>
+    <string name="vocab_counts">Shown: %1$d · Search matches: %2$d · categories overlap</string>
+    <string name="vocab_loading">Loading vocabulary…</string>
+    <string name="vocab_unavailable">Vocabulary unavailable. Reopen to retry.</string>
+</resources>

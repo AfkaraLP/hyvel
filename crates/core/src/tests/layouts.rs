@@ -1,0 +1,292 @@
+//! The built-in layouts as a user sees them: QWERTY on hex's rows by screen
+//! width, keys that stay put across layers, the number row and the size
+//! setting (touches between or beside keys: `split.rs`, every Fold7 width).
+use crate::action::{Action, Modifier};
+use crate::config::Config;
+use crate::layout::{Bounds, GAP_DP, Mode, Rect, SIDE_DP, Screen, TOP_DP};
+use crate::session::Session;
+use crate::snapshot::snapshot;
+
+fn close(actual: f32, expected: f32) {
+    assert!((actual - expected).abs() < 0.02, "{actual} != {expected}");
+}
+
+/// Rows fill the keyboard's whole-pixel height: within a pixel of the dp.
+fn near(actual: f32, expected: f32) {
+    assert!((actual - expected).abs() < 0.5, "{actual} != {expected}");
+}
+
+fn session(cfg: Config, width_dp: f32, density: f32, screen: Screen) -> Session {
+    let mut s = Session::new(cfg);
+    s.set_screen(screen);
+    s.set_bounds(Bounds {
+        width_px: (width_dp * density).round() as u32,
+        height_px: s.desired_height(density),
+        density,
+    });
+    s
+}
+
+fn portrait(width_dp: f32) -> Screen {
+    Screen {
+        smallest_width_dp: width_dp,
+        landscape: false,
+    }
+}
+
+#[test]
+fn qwerty_follows_hex_rows_by_screen_width_and_size() {
+    // (smallest width, landscape) → (row step, keycap) in dp, as Gboard's.
+    for (screen, step, key) in [
+        (portrait(320.0), 48.0, 37.7),
+        (portrait(375.0), 50.3, 40.3),
+        (portrait(411.0), 58.9, 47.0),
+        (
+            Screen {
+                smallest_width_dp: 411.0,
+                landscape: true,
+            },
+            43.0,
+            39.0,
+        ),
+    ] {
+        let width_dp = if screen.landscape {
+            590.0
+        } else {
+            screen.smallest_width_dp
+        };
+        for density in [1.0, 2.625] {
+            for (size, share) in [(0, 0.75), (3, 1.0), (6, 1.25)] {
+                for numbers in [false, true] {
+                    let mut cfg = Config::default_config();
+                    cfg.number_row = numbers;
+                    cfg.keyboard_size = size;
+                    let s = session(cfg, width_dp, density, screen);
+                    let snap = snapshot(&s);
+                    let width = (width_dp * density).round();
+                    let pitch = (width - 2.0 * SIDE_DP * density) / 10.0;
+                    let origin = SIDE_DP * density;
+                    let rows = [(0.5, "qwertyuiop"), (1.0, "asdfghjkl"), (2.0, "zxcvbnm")];
+                    for (start, letters) in rows {
+                        for (col, letter) in letters.chars().enumerate() {
+                            let key = snap
+                                .keys
+                                .iter()
+                                .find(|k| k.label == letter.to_string())
+                                .unwrap();
+                            let x = origin + (start + col as f32) * pitch;
+                            close(key.x + key.w / 2.0, x);
+                            close(key.w, pitch);
+                            assert_eq!(
+                                s.key_at(x, key.y + key.h / 2.0).map(|g| g.id),
+                                Some(key.id)
+                            );
+                        }
+                    }
+                    // Keycaps: the step scaled, the gap kept; with the number
+                    // row the letters close up to 95.6% and keep their keycap.
+                    let gap = step - key;
+                    let step = step * share;
+                    let letters = if numbers { step * 0.956 } else { step };
+                    let q = snap.keys.iter().find(|k| k.label == "q").unwrap();
+                    near(q.h, letters * density);
+                    let keycap = if numbers {
+                        (step - gap).min(letters - 2.0)
+                    } else {
+                        step - gap
+                    };
+                    near(q.h - snap.gap_y, keycap * density);
+                    close(snap.gap_x, GAP_DP * density);
+                    let digits = if screen.landscape { 0.814 } else { 0.892 };
+                    let bottom = if screen.landscape { 2.0 } else { 6.25 };
+                    let expected = if numbers {
+                        TOP_DP + step * digits + 4.0 * letters + bottom + step - letters
+                    } else {
+                        TOP_DP + 4.0 * step + bottom
+                    };
+                    assert!(
+                        s.desired_height(density)
+                            .abs_diff((expected * density).round() as u32)
+                            <= 1
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_bottom_rows_keep_gboards_widths() {
+    let s = session(Config::default_config(), 411.0, 2.5, portrait(411.0));
+    let pitch = ((411.0f32 * 2.5).round() - 2.0 * SIDE_DP * 2.5) / 10.0;
+    for (action, centre, units) in [
+        (Action::Modifier(Modifier::Shift), 0.75, 1.5),
+        (Action::Backspace, 9.25, 1.5),
+        (Action::Layer("sym".into()), 0.75, 1.5),
+        (Action::Text(",".into()), 2.0, 1.0),
+        (Action::Emoji, 3.0, 1.0),
+        (Action::Space, 5.5, 4.0),
+        (Action::Text(".".into()), 8.0, 1.0),
+        (Action::Enter, 9.25, 1.5),
+    ] {
+        let g = s
+            .geometry()
+            .iter()
+            .find(|g| s.resolved_key(g).tap == action)
+            .unwrap();
+        close(g.rect.x + g.rect.w / 2.0, SIDE_DP * 2.5 + centre * pitch);
+        close(g.rect.w, units * pitch);
+        if action == Action::Enter {
+            assert!(s.resolved_key(g).alts.is_empty());
+        }
+    }
+}
+
+/// The keys a thumb finds without looking, by role, on the shown layer: the
+/// control row's switch, comma, spaces, period and Enter, the key starting
+/// the row above it (Shift or a switch), and Backspace.
+fn thumb_keys(session: &Session) -> Vec<(&'static str, Rect)> {
+    let geometry = session.geometry();
+    let bottom = geometry.iter().map(|g| g.row).max().unwrap();
+    let mut keys = Vec::new();
+    for g in geometry {
+        let role = match &session.resolved_key(g).tap {
+            _ if g.row == bottom && g.col == 0 => "switch",
+            _ if g.row + 1 == bottom && g.col == 0 => "shift row start",
+            Action::Text(t) if g.row == bottom && t == "," => "comma",
+            Action::Text(t) if g.row == bottom && t == "." => "period",
+            Action::Space if g.row == bottom => "space",
+            Action::Enter => "enter",
+            Action::Backspace => "backspace",
+            _ => continue,
+        };
+        keys.push((role, g.rect));
+    }
+    keys
+}
+
+#[test]
+fn switching_layers_keeps_every_thumb_control_in_place() {
+    let density = 2.5;
+    let symbols = Action::Layer("sym".into());
+    let same = |a: &Rect, b: &Rect| {
+        [a.x - b.x, a.y - b.y, a.w - b.w, a.h - b.h]
+            .iter()
+            .all(|d| d.abs() < 0.01)
+    };
+    for (width_dp, split) in [(411.0, false), (840.0, false), (840.0, true)] {
+        for numbers in [true, false] {
+            let mut cfg = Config::default_config();
+            cfg.number_row = numbers;
+            cfg.unfolded_split = split;
+            // Reach each layer the way a user does: its switch keys, or the
+            // toolbar's text-editing tool.
+            let open = |tool: Option<&str>, path: &[Action]| {
+                let mut session = session(cfg.clone(), width_dp, density, portrait(width_dp));
+                assert_eq!(session.mode() == Some(Mode::Split), split);
+                if let Some(tool) = tool {
+                    session.toolbar_action(tool, 0);
+                }
+                for (t, action) in (1..).zip(path) {
+                    let key = session
+                        .geometry()
+                        .iter()
+                        .find(|g| session.resolved_key(g).tap == *action)
+                        .unwrap_or_else(|| panic!("no {action:?}"));
+                    session.activate_key(key.id, 100 * t);
+                }
+                (snapshot(&session).layer, thumb_keys(&session))
+            };
+            let (_, base) = open(None, &[]);
+            let roles = |keys: &[(&'static str, Rect)]| {
+                let mut roles: Vec<_> = keys.iter().map(|(role, _)| *role).collect();
+                roles.sort_unstable();
+                roles.dedup();
+                roles
+            };
+            for (tool, path, layer) in [
+                (None, vec![symbols.clone()], "sym"),
+                (
+                    None,
+                    vec![symbols.clone(), Action::Layer("sym2".into())],
+                    "sym2",
+                ),
+                (
+                    None,
+                    vec![symbols.clone(), Action::Layer("num".into())],
+                    "num",
+                ),
+                (Some("text-edit"), vec![], "nav"),
+            ] {
+                let (shown, keys) = open(tool, &path);
+                let context = format!("{layer} at {width_dp}dp, number row {numbers}");
+                assert_eq!(shown, layer, "{context}");
+                let mut expected = roles(&base);
+                if layer == "nav" {
+                    expected.retain(|role| !matches!(*role, "comma" | "period"));
+                }
+                assert_eq!(roles(&keys), expected, "{context}");
+                for (role, rect) in &keys {
+                    let at_base = base.iter().filter(|(r, _)| r == role);
+                    if layer == "num" && *role == "space" {
+                        // The keypad's space is narrower, but on the same row
+                        // and overlapping base's space.
+                        assert!(
+                            at_base.clone().any(|(_, b)| b.y == rect.y
+                                && b.h == rect.h
+                                && rect.x < b.x + b.w
+                                && b.x < rect.x + rect.w),
+                            "{context}: space at {rect:?}"
+                        );
+                        continue;
+                    }
+                    assert!(
+                        at_base.clone().any(|(_, b)| same(b, rect)),
+                        "{context}: {role} at {rect:?}, base {:?}",
+                        at_base.collect::<Vec<_>>()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_number_row_switch_moves_the_digits_not_the_keys() {
+    for numbers in [true, false] {
+        let layers = crate::layouts::layers(numbers, false);
+        let taps = |layer: usize, row: usize| -> Vec<String> {
+            layers[layer].rows[row]
+                .iter()
+                .map(|k| k.tap.label())
+                .collect()
+        };
+        let digits: Vec<String> = "1234567890".chars().map(String::from).collect();
+        assert!(
+            layers
+                .iter()
+                .all(|l| l.rows.len() == if numbers { 5 } else { 4 })
+        );
+        assert_eq!(
+            taps(1, 0),
+            digits,
+            "the symbols page always shows the digits"
+        );
+        if numbers {
+            assert_eq!(taps(0, 0), digits);
+            assert_eq!(layers[0].rows[0][0].tap_shifted.as_deref(), Some("!"));
+            assert_eq!(
+                taps(1, 1)[0],
+                "%",
+                "with the row, symbols keep their first row"
+            );
+            assert_eq!(taps(4, 0), ["(", ")", "/", ":"]);
+        } else {
+            assert_eq!(taps(0, 0)[0], "q");
+            assert_eq!(layers[0].rows[0][0].alts[0], Action::Text("1".into()));
+            assert_eq!(layers[0].rows[0][9].alts[0], Action::Text("0".into()));
+            assert_eq!(taps(1, 1)[0], "@");
+            assert_eq!(taps(4, 0)[0], "+");
+        }
+    }
+}

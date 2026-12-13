@@ -1,0 +1,131 @@
+package supply.notes.devkeyboard;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * The stored settings as the settings screen reads and changes them. Each
+ * change is checked by the Rust model (which also fills in every default)
+ * and stored at once. Keys name the JSON fields; `voice.x` is inside `voice`.
+ */
+final class UserSettings {
+    private final ConfigStore store;
+    private JSONObject values;
+    private long version;
+
+    UserSettings(ConfigStore store) {
+        this.store = store;
+        load();
+    }
+
+    private void load() {
+        String stored = store.read();
+        version = store.version();
+        values = canonical(stored);
+        if (values == null) values = canonical("{}");
+        if (values == null) values = new JSONObject();
+    }
+
+    /** Every default filled in, or null when the model rejects them. */
+    private static JSONObject canonical(String json) {
+        try {
+            JSONObject r = NativeCore.ask("settings", "settings", json);
+            return r.getBoolean("ok") ? new JSONObject(r.getString("settings")) : null;
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    /** Stored elsewhere meanwhile: true when reloaded. */
+    boolean reloadIfChanged() {
+        if (store.version() == version) return false;
+        load();
+        return true;
+    }
+
+    /** The object holding `key` (empty when its section is missing). */
+    private JSONObject section(String key) {
+        int dot = key.indexOf('.');
+        JSONObject s = dot < 0 ? values : values.optJSONObject(key.substring(0, dot));
+        return s == null ? new JSONObject() : s;
+    }
+
+    private static String field(String key) {
+        return key.substring(key.indexOf('.') + 1);
+    }
+
+    String get(String key) { return section(key).optString(field(key)); }
+
+    boolean bool(String key) { return section(key).optBoolean(field(key)); }
+
+    int integer(String key) { return section(key).optInt(field(key)); }
+
+    /** A copy of object `key` (empty when missing). */
+    JSONObject object(String key) {
+        JSONObject o = section(key).optJSONObject(field(key));
+        try {
+            return new JSONObject(o == null ? "{}" : o.toString());
+        } catch (JSONException e) {
+            return new JSONObject();
+        }
+    }
+
+    /** Every setting, as the native core reads them. */
+    String json() { return values.toString(); }
+
+    /** Null when stored, else the reason (nothing changed). `value`: a String, Boolean or Integer. */
+    String set(String key, Object value) {
+        return set(key, value, null);
+    }
+
+    /** A preset and its overrides must reach disk together. */
+    String setTheme(String name, JSONObject custom) {
+        return set("theme", name, custom);
+    }
+
+    private String set(String key, Object value, JSONObject custom) {
+        try {
+            JSONObject next = new JSONObject(values.toString());
+            int dot = key.indexOf('.');
+            (dot < 0 ? next : next.getJSONObject(key.substring(0, dot))).put(field(key), value);
+            if (custom != null) next.put("theme_custom", custom);
+            return store(next.toString());
+        } catch (JSONException e) {
+            return e.toString();
+        }
+    }
+
+    /** Accept (or withdraw) the cloud voice disclosure: turns voice input on or off. */
+    String setVoiceConsent(boolean accepted) {
+        try {
+            JSONObject r = NativeCore.ask("voice_consent", "settings", values.toString(), "accepted", accepted);
+            return r.getBoolean("ok") ? store(r.getString("settings")) : r.optString("error");
+        } catch (JSONException e) {
+            return e.toString();
+        }
+    }
+
+    /** The configured HTTPS endpoint the API key belongs to, or null when it is not valid. */
+    String voiceEndpoint() {
+        try {
+            JSONObject u = NativeCore.ask("voice_url", "settings", values.toString());
+            if (!u.getBoolean("ok")) return null;
+            String url = u.getString("url");
+            return url.substring(0, url.length() - "/audio/transcriptions".length());
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    /** Check `next` with the model and store its canonical form; null, or why nothing changed. */
+    private String store(String next) throws JSONException {
+        JSONObject r = NativeCore.ask("settings", "settings", next);
+        if (!r.getBoolean("ok")) return r.optString("error");
+        String canonical = r.getString("settings");
+        String err = store.save(canonical);
+        if (err != null) return err;
+        values = new JSONObject(canonical);
+        version = store.version();
+        return null;
+    }
+}

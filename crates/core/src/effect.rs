@@ -1,0 +1,518 @@
+//! Effects are the only way the core asks the host to do anything. Editing
+//! effects are applied by the Java adapter to the current `InputConnection`
+//! inside one batch edit per call.
+
+use serde::Serialize;
+
+use crate::action::{ContextAction, NamedKey};
+use crate::text::Utf16;
+
+/// Bumped whenever the effect or snapshot JSON shape changes; the adapter
+/// refuses to start against a mismatched native library.
+pub const PROTOCOL_VERSION: u32 = 30;
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct CandidateItem {
+    pub text: String,
+    /// typed | correction | completion | prediction
+    pub kind: &'static str,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ClipItem {
+    /// Stable per entry (not a position).
+    pub id: u64,
+    /// Up to three lines of the clip (real line breaks kept), ending in `…`
+    /// when shortened.
+    pub preview: String,
+    /// Absent for pins and transcripts from a previous session.
+    pub age_ms: Option<u64>,
+    pub dictation: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<&'static str>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ClipboardView {
+    /// Copies and transcripts together, latest first.
+    pub recent: Vec<ClipItem>,
+    pub pinned: Vec<ClipItem>,
+    pub history: bool,
+    /// Why a clip cannot be typed now: field (none open) | password.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<&'static str>,
+}
+
+/// The one unfinished dictation, as its surface and the strip present it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DictationView {
+    /// Identity of the draft; destructive actions name it.
+    pub draft: u64,
+    /// recording | paused | transcribing | cleaning | review
+    pub phase: &'static str,
+    /// Why a draft is paused, when not an ordinary pause: nothing_recorded
+    /// (no audio; only speaking again) | no_speech | failed (audio kept) |
+    /// full (at the length limit; only transcribing) | silenced (the system
+    /// gave the microphone to another app, such as a call; audio kept).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<&'static str>,
+    /// The surface is presented; otherwise the draft waits behind the
+    /// strip's voice button and the keyboard is usable.
+    pub open: bool,
+    /// The last actionable problem with this draft.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review: Option<ReviewView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ReviewView {
+    /// The selected version: what Insert and Copy use.
+    pub text: String,
+    pub original: String,
+    pub cleaned: Option<String>,
+    pub edited: Option<String>,
+    /// original | cleaned | edited
+    pub version: &'static str,
+    /// Why Insert is unavailable now: empty | private | field.
+    pub blocked: Option<&'static str>,
+    pub inserting: bool,
+    pub copying: bool,
+}
+
+/// Machine state for the host's strips. No display text is parsed back:
+/// the host words and styles it; the toolbar items carry their spoken names.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Status {
+    /// auto | en | sv
+    pub language: &'static str,
+    pub private: bool,
+    /// idle | recording | paused | transcribing | cleaning | review
+    pub voice: &'static str,
+    /// Cloud voice can be started here (enabled and not private).
+    pub voice_available: bool,
+    /// prose | code (web addresses, terminals and filters)
+    pub content_profile: &'static str,
+    /// Personal dataset recording: off | paused (on, but not in this
+    /// context) | held (paused by the user until `dataset_until`) |
+    /// recording. The host shows it whenever it is not off.
+    pub dataset: &'static str,
+    /// While held: when recording resumes (session clock, ms).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dataset_until: Option<u64>,
+    /// The toolbar row in display order.
+    pub toolbar: crate::toolbar::ToolState,
+    /// What was just copied, offered in the suggestion row (`clipboard_paste`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copied: Option<Copied>,
+}
+
+/// The suggestion row's just-copied chip.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Copied {
+    pub id: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<&'static str>,
+    /// The clip's first nonblank line.
+    pub label: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Effect {
+    /// `commitText(text, 1)`; replaces the composing region if there is one.
+    CommitText {
+        text: String,
+    },
+    /// `setComposingText(text, 1)`.
+    SetComposing {
+        text: String,
+    },
+    /// Guarded adoption of unchanged editor text, using setComposingRegion.
+    ResumeComposing {
+        start: Utf16,
+        end: Utf16,
+        expect: String,
+    },
+    /// `finishComposingText()`.
+    FinishComposing,
+    /// `deleteSurroundingText(before, 0)` in UTF-16 units.
+    DeleteBefore {
+        utf16: Utf16,
+    },
+    /// `setSelection(start, end)` in absolute UTF-16 positions.
+    SetSelection {
+        start: Utf16,
+        end: Utf16,
+    },
+    /// Key down+up with `meta` built from [`crate::action::Modifier::bit`].
+    Key {
+        key: String,
+        meta: u32,
+    },
+    /// `performContextMenuAction`.
+    Context {
+        action: ContextAction,
+    },
+    /// `performEditorAction` with the field's IME action.
+    EditorAction,
+    /// Guarded: if the text just before the cursor is exactly `expect`,
+    /// replace it with `text`; otherwise change nothing and report
+    /// `guarded_edit_rejected`. One bounded read, only for destructive
+    /// edits the mirror cannot prove (undo, redo, correction revert).
+    ReplaceBefore {
+        expect: String,
+        text: String,
+    },
+    /// The editor changed outside our control: read bounded surrounding text
+    /// once and report it with `provide_context`.
+    ReadContext,
+    ScheduleTimer {
+        token: u64,
+        delay_ms: u32,
+    },
+    CancelTimer {
+        token: u64,
+    },
+    /// Visual state changed. `layout` means geometry or labels changed and
+    /// the full snapshot must be refetched; otherwise only key states.
+    Redraw {
+        layout: bool,
+    },
+    /// `strength`: the vibration setting in percent (0 is off). `phone`:
+    /// the phone's own keyboard vibration (Settings › Vibration style)
+    /// rather than Hyvel's click.
+    Haptic {
+        kind: HapticKind,
+        strength: u32,
+        phone: bool,
+        /// Also play the key click (it follows the phone's touch sounds).
+        sound: bool,
+    },
+    /// `strip` identifies the list; a pick names the strip it was made on.
+    Candidates {
+        items: Vec<CandidateItem>,
+        autocorrect: Option<usize>,
+        strip: u64,
+    },
+    /// Compute suggestions on a worker (`predict(request)`); results for
+    /// superseded requests are ignored.
+    Suggest {
+        request: u64,
+    },
+    /// Decode a swipe on the swipe worker (`compute`, then the `ready`
+    /// command on the main thread). Only the newest request
+    /// matters; superseded ones may be skipped, and their results are
+    /// ignored.
+    Swipe {
+        request: u64,
+    },
+    /// The swipe trail: shown from the swiping finger's press while
+    /// `active` (the host keeps the finger's points), fading once not;
+    /// `preview` is the word decoded so far, shown by the finger.
+    SwipeTrail {
+        active: bool,
+        preview: Option<String>,
+    },
+    /// Personal vocabulary changed; persist it off the typing path.
+    PersistVocab,
+    Notice {
+        text: String,
+    },
+    OpenSettings {
+        page: String,
+    },
+    SwitchIme,
+    /// emoji | clipboard | none
+    ShowPanel {
+        panel: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        clipboard: Option<ClipboardView>,
+    },
+    /// The dictation draft changed (None: there is none). Sent only on
+    /// change, and again after `start_input` (views may be recreated).
+    Dictation {
+        view: Option<DictationView>,
+    },
+    Status {
+        status: Status,
+    },
+    /// Record 16 kHz mono PCM into the draft's encrypted journal (a new one
+    /// unless `resume`), stopping by itself when it holds `max_seconds`.
+    VoiceRecord {
+        ticket: u64,
+        max_seconds: u32,
+        resume: bool,
+    },
+    /// Check the current editor can receive a transcript and report it as it
+    /// is now (`voice_insert_observed`); nothing is committed yet.
+    VoiceInsert {
+        ticket: u64,
+    },
+    /// After this list's edits: report whether all of them were applied
+    /// (`voice_insert_checked`).
+    VoiceInsertCheck {
+        ticket: u64,
+    },
+    /// Paste the current clip into a raw editor, which has no paste of its
+    /// own (others get `Context` paste): Termux's paste shortcut, or the
+    /// clip as text.
+    Paste,
+    /// Keep the pinned clips (a JSON array of their texts, newest pin
+    /// first; `[]`: delete them) where no backup or export reaches.
+    SaveClips {
+        pinned: String,
+    },
+    CopyTranscript {
+        ticket: u64,
+        text: String,
+    },
+    /// Stop recording `ticket`, keeping its journal; the microphone is released.
+    VoicePause {
+        ticket: u64,
+    },
+    /// Transcribe the whole journal (once capture has stopped) with
+    /// `settings`; an empty journal is reported, never sent.
+    VoiceTranscribe {
+        ticket: u64,
+        settings: String,
+    },
+    /// The cleanup request of `text`, after the original is saved.
+    VoiceClean {
+        ticket: u64,
+        settings: String,
+        text: String,
+    },
+    /// Save the recent transcripts and the draft durably now, then report
+    /// `saved` (or `failed`): nothing inserts a transcript before.
+    VoiceSave {
+        ticket: u64,
+    },
+    /// Stop recording (discarding it) or cancel the request; release the mic.
+    VoiceCancel {
+        ticket: u64,
+    },
+    /// The session was replaced after an internal error (see the JNI
+    /// boundary). The host cancels every timer and voice job it holds for
+    /// this session, drops its strips' state, and reports bounds and the
+    /// current editor again; nothing from before the reset is replayed.
+    SessionReset,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HapticKind {
+    /// A key went down.
+    Press,
+    /// A key held 200 ms or more lifted and typed.
+    Release,
+    /// A hold menu opened, or a hold took effect.
+    Hold,
+    /// A step: a hold-menu selection moved, the cursor moved a character,
+    /// a held delete removed a word.
+    Tick,
+}
+
+impl NamedKey {
+    pub fn wire_name(&self) -> String {
+        match self {
+            NamedKey::Left => "left".into(),
+            NamedKey::Right => "right".into(),
+            NamedKey::Up => "up".into(),
+            NamedKey::Down => "down".into(),
+            NamedKey::Home => "home".into(),
+            NamedKey::End => "end".into(),
+            NamedKey::PageUp => "page_up".into(),
+            NamedKey::PageDown => "page_down".into(),
+            NamedKey::Tab => "tab".into(),
+            NamedKey::Escape => "escape".into(),
+            NamedKey::Enter => "enter".into(),
+            NamedKey::Del => "del".into(),
+            NamedKey::ForwardDel => "forward_del".into(),
+            NamedKey::Char(c) => format!("char:{c}"),
+        }
+    }
+}
+
+impl Effect {
+    pub fn key(key: NamedKey, meta: u32) -> Effect {
+        Effect::Key {
+            key: key.wire_name(),
+            meta,
+        }
+    }
+
+    pub fn is_edit(&self) -> bool {
+        matches!(
+            self,
+            Effect::CommitText { .. }
+                | Effect::SetComposing { .. }
+                | Effect::ResumeComposing { .. }
+                | Effect::FinishComposing
+                | Effect::DeleteBefore { .. }
+                | Effect::SetSelection { .. }
+                | Effect::Key { .. }
+                | Effect::Context { .. }
+                | Effect::EditorAction
+                | Effect::ReplaceBefore { .. }
+        )
+    }
+
+    /// One example per variant. Use real projections for the strip, clipboard
+    /// and draft so the host sees the combinations a session actually emits.
+    #[cfg(test)]
+    fn samples() -> Vec<Effect> {
+        let mut cfg = crate::config::Config::default_config();
+        cfg.language = "en".into();
+        cfg.clipboard_history = true;
+        let mut s = crate::session::Session::new(cfg);
+        crate::tests::open(&mut s, crate::tests::TEXT, "");
+        s.clipboard_saved(r#"["https://x.com/demo/status/42"]"#);
+        s.clipboard_changed("https://example.org/?utm_source=test", false, false, 0);
+        s.dataset_configure(Some("synthetic".into()));
+        let status = s
+            .dataset_hold(true, 1000)
+            .into_iter()
+            .find(|e| matches!(e, Effect::Status { .. }))
+            .unwrap();
+        let draft = serde_json::json!({
+            "version": 2, "phase": "review", "options": crate::config::Voice::default(),
+            "original": "original sample", "cleaned": "Cleaned sample.",
+            "edited": "Edited\nsample", "text": "Edited\nsample",
+        });
+        let review = s
+            .voice_restore(&draft.to_string())
+            .into_iter()
+            .find(|e| matches!(e, Effect::Dictation { view: Some(_) }))
+            .unwrap();
+        vec![
+            Effect::CommitText { text: "hé".into() },
+            Effect::SetComposing { text: "h".into() },
+            Effect::ResumeComposing {
+                start: Utf16(0),
+                end: Utf16(2),
+                expect: "hi".into(),
+            },
+            Effect::FinishComposing,
+            Effect::DeleteBefore { utf16: Utf16(2) },
+            Effect::SetSelection {
+                start: Utf16(1),
+                end: Utf16(3),
+            },
+            Effect::key(NamedKey::Char('c'), 2),
+            Effect::Context {
+                action: ContextAction::SelectAll,
+            },
+            Effect::EditorAction,
+            Effect::ReplaceBefore {
+                expect: "the ".into(),
+                text: "teh ".into(),
+            },
+            Effect::ReadContext,
+            Effect::ScheduleTimer {
+                token: 1,
+                delay_ms: 220,
+            },
+            Effect::CancelTimer { token: 1 },
+            Effect::Redraw { layout: false },
+            Effect::Haptic {
+                kind: HapticKind::Press,
+                strength: 25,
+                phone: false,
+                sound: true,
+            },
+            Effect::Candidates {
+                items: vec![CandidateItem {
+                    text: "the".into(),
+                    kind: "correction",
+                }],
+                autocorrect: Some(0),
+                strip: 3,
+            },
+            Effect::Suggest { request: 7 },
+            Effect::Swipe { request: 8 },
+            Effect::SwipeTrail {
+                active: true,
+                preview: Some("hello".into()),
+            },
+            Effect::PersistVocab,
+            Effect::Notice { text: "n".into() },
+            Effect::OpenSettings {
+                page: "voice".into(),
+            },
+            Effect::SwitchIme,
+            s.clipboard_view(3000),
+            review,
+            status,
+            Effect::VoiceRecord {
+                ticket: 1,
+                max_seconds: 120,
+                resume: true,
+            },
+            Effect::VoiceInsert { ticket: 2 },
+            Effect::VoiceInsertCheck { ticket: 2 },
+            Effect::Paste,
+            Effect::SaveClips {
+                pinned: r#"["pinned clip"]"#.into(),
+            },
+            Effect::CopyTranscript {
+                ticket: 3,
+                text: "sample transcript".into(),
+            },
+            Effect::VoicePause { ticket: 1 },
+            Effect::VoiceTranscribe {
+                ticket: 1,
+                settings: "{}".into(),
+            },
+            Effect::VoiceClean {
+                ticket: 1,
+                settings: "{}".into(),
+                text: "sample transcript".into(),
+            },
+            Effect::VoiceSave { ticket: 1 },
+            Effect::VoiceCancel { ticket: 1 },
+            Effect::SessionReset,
+        ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The golden protocol file is what the Java unit test checks the
+    /// adapter against. Regenerate with `UPDATE_PROTOCOL=1 cargo test`.
+    #[test]
+    fn protocol_golden_matches() {
+        let samples = Effect::samples();
+        let mut ops: Vec<String> = samples
+            .iter()
+            .map(|e| serde_json::to_value(e).unwrap()["op"].to_string())
+            .collect();
+        ops.sort();
+        ops.dedup();
+        assert_eq!(ops.len(), samples.len(), "one sample per variant");
+        let golden = format!(
+            "{{\n  \"protocol\": {PROTOCOL_VERSION},\n  \"samples\": [\n{}\n  ]\n}}\n",
+            samples
+                .iter()
+                .map(|e| format!("    {}", serde_json::to_string(e).unwrap()))
+                .collect::<Vec<_>>()
+                .join(",\n")
+        );
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../android/app/src/test/resources/effect-protocol.json"
+        );
+        if std::env::var("UPDATE_PROTOCOL").is_ok() {
+            std::fs::create_dir_all(std::path::Path::new(path).parent().unwrap()).unwrap();
+            std::fs::write(path, &golden).unwrap();
+        }
+        let on_disk = std::fs::read_to_string(path).unwrap_or_default();
+        assert_eq!(
+            on_disk, golden,
+            "effect protocol changed: run `mise run protocol:update` and update the Java adapter"
+        );
+    }
+}

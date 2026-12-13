@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<input-method android:supportsInlineSuggestions="true" xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="supply.notes.devkeyboard.SettingsActivity"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype
+        android:label="@string/subtype_en_sv"
+        android:languageTag="en-SE"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true" />
+</input-method>

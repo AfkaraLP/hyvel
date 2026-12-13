@@ -1,0 +1,147 @@
+package supply.notes.devkeyboard;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * A dictation request cancelled at any point (queued, encoding, connecting)
+ * is never sent and never delivered, and its audio is cleared. Synthetic
+ * transports only.
+ */
+public class VoiceClientTest {
+    static class Env implements VoiceClient.Env {
+        final List<String> delivered = new CopyOnWriteArrayList<>();
+        volatile int posts;
+
+        @Override public String url(String settings, boolean cleanup) { return "https://example.test/v1/audio/transcriptions"; }
+        @Override public String key(String url) { return "test-key-not-live"; }
+        @Override public byte[] body(String settings, String boundary, short[] pcm) { return new byte[] {1}; }
+        @Override public byte[] cleanBody(String settings, String text, String context) { return new byte[] {2}; }
+        @Override public String parse(int status, byte[] body, String original, String context) {
+            return "{\"ok\":true,\"text\":\"" + (original == null ? "transcript" : "Cleaned.") + "\"}";
+        }
+        @Override public VoiceClient.Response post(VoiceClient.Call call, String url, String key, String type, byte[] body)
+                throws IOException {
+            posts++;
+            return new VoiceClient.Response(200, new byte[0]);
+        }
+        @Override public void deliver(long ticket, boolean ok, String text, long totalMs, boolean cleanup) {
+            delivered.add(ticket + ":" + ok + ":" + text);
+        }
+    }
+
+    private static short[] audio() {
+        short[] pcm = new short[1600];
+        for (int i = 0; i < pcm.length; i++) pcm[i] = (short) (i * 7 + 1);
+        return pcm;
+    }
+
+    private static boolean cleared(short[] a) {
+        for (short v : a) if (v != 0) return false;
+        return true;
+    }
+
+    @Test public void aRequestIsSentOnceAndDeliveredWithItsTicket() {
+        Env env = new Env();
+        VoiceClient client = new VoiceClient(env, Runnable::run);
+        short[] pcm = audio();
+        client.send(client.open(4), "{}", pcm, null, "{}");
+        client.send(client.open(5), "{}", null, "original", "{}");
+        assertEquals(List.of("4:true:transcript", "5:true:Cleaned."), env.delivered);
+        assertTrue("audio is cleared once encoded", cleared(pcm));
+    }
+
+    @Test public void aCancelWhileQueuedOrEncodingNeverSendsOrDelivers() throws Exception {
+        Env env = new Env();
+        ArrayDeque<Runnable> queued = new ArrayDeque<>();
+        VoiceClient client = new VoiceClient(env, queued::add);
+        short[] pcm = audio();
+        client.send(client.open(1), "{}", pcm, null, "{}");
+        client.cancel(1);
+        while (!queued.isEmpty()) queued.remove().run();
+        assertTrue(cleared(pcm));
+
+        CountDownLatch encoding = new CountDownLatch(1), release = new CountDownLatch(1);
+        Env blocked = new Env() {
+            @Override public byte[] body(String settings, String boundary, short[] pcm) {
+                encoding.countDown();
+                try { release.await(5, TimeUnit.SECONDS); } catch (InterruptedException e) { throw new AssertionError(e); }
+                return new byte[] {1};
+            }
+        };
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        VoiceClient slow = new VoiceClient(blocked, worker);
+        slow.send(slow.open(2), "{}", audio(), null, "{}");
+        assertTrue(encoding.await(5, TimeUnit.SECONDS));
+        slow.cancelAll();
+        release.countDown();
+        worker.shutdown();
+        assertTrue(worker.awaitTermination(5, TimeUnit.SECONDS));
+        assertEquals("nothing uploaded", 0, env.posts + blocked.posts);
+        assertTrue(env.delivered.isEmpty() && blocked.delivered.isEmpty());
+
+        short[] rejected = audio();
+        new VoiceClient(env, r -> { throw new RejectedExecutionException("shut down"); })
+                .send(new VoiceClient.Call(3), "{}", rejected, null, "{}");
+        assertTrue("rejected audio is cleared", cleared(rejected));
+    }
+
+    /** Every transport failure is said plainly; nothing from the exception or provider is echoed. */
+    @Test public void failuresAreNamedPlainly() {
+        assertEquals("no network connection", VoiceClient.reason(new java.net.UnknownHostException("api.example")));
+        assertEquals("no network connection", VoiceClient.reason(new java.net.ConnectException("refused")));
+        assertEquals("the provider did not answer in time", VoiceClient.reason(new java.net.SocketTimeoutException("x")));
+        assertEquals("network error (not retried)", VoiceClient.reason(new IOException("secret detail")));
+        Env env = new Env() {
+            @Override public VoiceClient.Response post(VoiceClient.Call call, String url, String key, String type, byte[] body)
+                    throws IOException {
+                throw new java.net.UnknownHostException("api.example");
+            }
+        };
+        new VoiceClient(env, Runnable::run).send(new VoiceClient.Call(7), "{}", audio(), null, "{}");
+        assertEquals(List.of("7:false:no network connection"), env.delivered);
+    }
+
+    /**
+     * A cancel that lands while the connection opens: the call refuses it
+
+     * (post then disconnects it unused); one already published is
+     * disconnected by the cancel itself.
+     */
+    @Test public void aCancelWhileConnectingNeverLetsTheConnectionSend() throws Exception {
+        class Conn extends java.net.HttpURLConnection {
+            boolean disconnected;
+            Conn() throws java.net.MalformedURLException { super(new java.net.URL("http://127.0.0.1:9/")); }
+            @Override public void disconnect() { disconnected = true; }
+            @Override public boolean usingProxy() { return false; }
+            @Override public void connect() { throw new AssertionError("connected after cancel"); }
+        }
+        VoiceClient.Call early = new VoiceClient.Call(1);
+        early.cancel();
+        assertFalse("a cancelled call must not publish a connection", early.attach(new Conn()));
+        try {
+            VoiceClient.post(early, "http://127.0.0.1:9/", "k", "application/json", new byte[] {1});
+            throw new AssertionError("posted after cancel");
+        } catch (IOException expected) { /* never connected */ }
+
+        VoiceClient.Call late = new VoiceClient.Call(2);
+        Conn published = new Conn();
+        assertTrue(late.attach(published));
+        late.cancel();
+        assertTrue("cancel disconnects the published connection", published.disconnected);
+        assertFalse(late.completed(published));
+    }
+}

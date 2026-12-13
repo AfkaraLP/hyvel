@@ -1,0 +1,105 @@
+package supply.notes.devkeyboard;
+
+import static org.junit.Assert.assertEquals;
+
+import android.content.ContextWrapper;
+import android.content.res.Resources;
+import android.graphics.Canvas;
+import android.util.DisplayMetrics;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+
+/**
+ * A full keyboard frame's Java side (the key loop, colours, labels, hints)
+ * on the host JVM, where android.jar's Canvas and Paint do nothing: what it
+ * allocates and its cost. Drawing itself (Skia) needs the phone.
+ */
+public class KeyboardDrawTest {
+    private static final float D = 2.625f; // the Fold7's density
+
+    /** The cover screen's letters with the number row: 5 rows, 43 keys, hints on the letters. */
+    static String snapshot() throws Exception {
+        String[] rows = {"1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"};
+        JSONArray keys = new JSONArray();
+        float w = 411 * D / 10, h = 56 * D;
+        int id = 0;
+        for (int r = 0; r < rows.length; r++) {
+            String row = rows[r];
+            float left = (411 * D - row.length() * w) / 2;
+            for (int i = 0; i < row.length(); i++) {
+                String c = row.substring(i, i + 1);
+                keys.put(key(id++, left + i * w, r * h, w, h, c, r > 0 ? "1234567890".substring(i % 10, i % 10 + 1) : null, 0));
+            }
+        }
+        keys.put(key(id++, 0, 3 * h, 1.5f * w, h, "Shift", null, 1).put("icon", "shift"));
+        keys.put(key(id++, 8.5f * w, 3 * h, 1.5f * w, h, "Delete", null, 1).put("icon", "backspace"));
+        keys.put(key(id++, 0, 4 * h, 1.5f * w, h, "?123", null, 1));
+        keys.put(key(id++, 1.5f * w, 4 * h, w, h, ",", null, 0));
+        keys.put(key(id++, 2.5f * w, 4 * h, 5 * w, h, "English", null, 0).put("a11y", "Space"));
+        keys.put(key(id++, 7.5f * w, 4 * h, w, h, ".", null, 0));
+        keys.put(key(id, 8.5f * w, 4 * h, 1.5f * w, h, "Enter", null, 4).put("icon", "enter"));
+        return new JSONObject().put("bounds_gen", 1).put("layer", "base").put("split", false)
+                .put("gap_x", 5.33f * D).put("gap_y", 11.9f * D).put("keys", keys).toString();
+    }
+
+    private static JSONObject key(int id, float x, float y, float w, float h, String label, String hint, int style)
+            throws Exception {
+        JSONObject k = new JSONObject().put("id", id).put("x", x).put("y", y).put("w", w).put("h", h)
+                .put("label", label).put("a11y", label).put("style", style);
+        return hint == null ? k : k.put("hint", hint);
+    }
+
+    /** A context with the Fold7's density (all the view reads from it here). */
+    static ContextWrapper context() {
+        DisplayMetrics m = new DisplayMetrics();
+        m.density = D;
+        Resources res = new Resources(null, m, null) {
+            @Override public DisplayMetrics getDisplayMetrics() { return m; }
+        };
+        return new ContextWrapper(null) {
+            @Override public Resources getResources() { return res; }
+        };
+    }
+
+    static KeyboardView view(Theme theme) throws Exception {
+        KeyboardView v = new KeyboardView(context(), new KeyboardView.Host() {
+            @Override public long handle() { return 0; }
+            @Override public void applyEffects(String json) {}
+            @Override public boolean liftToType() { return false; }
+        }, theme);
+        v.show(snapshot(), new int[] {12}); // a letter held down
+        assertEquals(43, v.presentation().getJSONArray("keys").length());
+        return v;
+    }
+
+    /** Allocated bytes and µs per frame over `frames` frames, after warming up. */
+    static double[] measure(KeyboardView v, int frames) throws ReflectiveOperationException {
+        Canvas canvas = new Canvas();
+        for (int i = 0; i < 20_000; i++) v.onDraw(canvas);
+        // The host JVM's allocation counter (android.jar hides java.lang.management from the compiler).
+        Object threads = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null);
+        java.lang.reflect.Method bytes = Class.forName("com.sun.management.ThreadMXBean")
+                .getMethod("getCurrentThreadAllocatedBytes");
+        long a = (long) bytes.invoke(threads), overhead = (long) bytes.invoke(threads) - a;
+        long before = (long) bytes.invoke(threads), t0 = System.nanoTime();
+        for (int i = 0; i < frames; i++) v.onDraw(canvas);
+        long ns = System.nanoTime() - t0, allocated = (long) bytes.invoke(threads) - before - overhead;
+        return new double[] {allocated, ns / 1000.0 / frames};
+    }
+
+    /** With a preset, and with changes on top of one (shadows or borders: one more rectangle a key). */
+    @Test
+    public void aKeyboardFrameAllocatesNothing() throws Exception {
+        String[] changes = {null, "{\"edge\":\"2\",\"radius\":\"12\",\"accent\":\"f38ba8\"}", "{\"edge\":\"1\",\"hints\":\"0\"}"};
+        for (String change : changes) {
+            KeyboardView v = view(Theme.preset("dark", true));
+            v.setTheme(Theme.resolve("catppuccin-mocha", true, change == null ? null : new JSONObject(change)));
+            double[] r = measure(v, 5000);
+            System.out.println("Keyboard frame (43 keys, " + change + "): " + r[1] + " µs, " + (long) r[0]
+                    + " bytes over 5000 frames");
+            assertEquals(0, (long) r[0]);
+        }
+    }
+}

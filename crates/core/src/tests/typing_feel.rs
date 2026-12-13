@@ -1,0 +1,498 @@
+//! The typing experience ported from hex (docs/design.md, "The typing
+//! experience"): haptics, where spaces go, the delete slide and held delete,
+//! the space-bar cursor, slides from ?123 and Shift, and the field's mark on
+//! the comma key. Fingers go through the host's motion path at explicit
+//! times, on the default layout at density 2.5 (1 dp = 2.5 px).
+
+use super::TEXT;
+use super::typing_features::{H, commit, edits, rb};
+use crate::config::Config;
+use crate::dataset::{MotionAction, RawSample};
+use crate::effect::{Effect, HapticKind};
+use crate::snapshot::snapshot;
+use crate::text::Utf16;
+
+const DP: f32 = 2.5;
+
+/// One motion event for finger `id` at (`x`, `y`) at `t` ms; the effects as
+/// the host applies them (suggestion results delivered).
+fn ev(h: &mut H, action: MotionAction, id: i32, (x, y): (f32, f32), t: u64) -> Vec<Effect> {
+    let sample = RawSample {
+        x,
+        y,
+        ..Default::default()
+    };
+    let m = super::motion(&h.s, action, id, vec![sample], t, 1);
+    let fx = h.s.motion(&m);
+    h.pump(fx)
+}
+
+fn haptics(fx: &[Effect]) -> Vec<HapticKind> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::Haptic { kind, .. } => Some(*kind),
+            _ => None,
+        })
+        .collect()
+}
+
+// ---- haptics -------------------------------------------------------------
+
+#[test]
+fn a_key_clicks_as_it_goes_down_and_ticks_when_lifted_after_200_ms() {
+    let mut h = H::new();
+    let a = super::centre(&h.s, "a");
+    assert_eq!(
+        haptics(&ev(&mut h, MotionAction::Down, 0, a, 10_000)),
+        [HapticKind::Press]
+    );
+    assert!(haptics(&ev(&mut h, MotionAction::Up, 0, a, 10_190)).is_empty());
+    ev(&mut h, MotionAction::Down, 0, a, 11_000);
+    assert_eq!(
+        haptics(&ev(&mut h, MotionAction::Up, 0, a, 11_200)),
+        [HapticKind::Release]
+    );
+}
+
+#[test]
+fn the_vibration_style_reaches_every_haptic_and_unknown_styles_fall_back() {
+    let mut h = H::cfg(|c| c.vibration_style = "phone".into());
+    let a = super::centre(&h.s, "a");
+    let fx = ev(&mut h, MotionAction::Down, 0, a, 10_000);
+    assert!(
+        fx.iter().any(|e| matches!(
+            e,
+            Effect::Haptic {
+                phone: true,
+                strength: 25,
+                ..
+            }
+        )),
+        "{fx:?}"
+    );
+    let c = Config::parse(r#"{"vibration_style":"buzz"}"#).unwrap();
+    assert_eq!(c.vibration_style, "hyvel");
+}
+
+// ---- where spaces go -----------------------------------------------------
+
+fn tap(h: &mut H, label: &str, t: u64) -> Vec<Effect> {
+    let at = super::centre(&h.s, label);
+    let mut fx = ev(h, MotionAction::Down, 0, at, t);
+    fx.extend(ev(h, MotionAction::Up, 0, at, t + 40));
+    fx
+}
+
+#[test]
+fn two_spaces_within_950_ms_after_a_word_become_a_period() {
+    let mut h = H::new();
+    h.type_word("hello");
+    tap(&mut h, "space", 100_000);
+    assert_eq!(edits(&tap(&mut h, "space", 100_900)), [rb(" ", ". ")]);
+    // A third space is a space.
+    assert_eq!(edits(&tap(&mut h, "space", 101_200)), [commit(" ")]);
+    // Too slow, or after a mark: two spaces.
+    h.type_word("so");
+    tap(&mut h, "space", 110_000);
+    assert_eq!(edits(&tap(&mut h, "space", 111_000)), [commit(" ")]);
+    h.key(",");
+    tap(&mut h, "space", 120_000);
+    assert_eq!(edits(&tap(&mut h, "space", 120_300)), [commit(" ")]);
+    // Undo puts the space back.
+    h.type_word("ok");
+    tap(&mut h, "space", 130_000);
+    tap(&mut h, "space", 130_300);
+    h.key_toolbar("text-edit");
+    assert_eq!(edits(&h.key("Undo")), [rb(". ", " ")]);
+}
+
+#[test]
+fn a_clause_mark_after_a_picked_word_or_a_correction_takes_its_space() {
+    let mut h = H::new();
+    h.type_word("teh");
+    assert_eq!(edits(&h.key("space")), [commit("the ")]);
+    assert_eq!(edits(&h.key(",")), [rb(" ", ",")]);
+    h.type_word("frie");
+    let picked = edits(&h.s.pick_candidate(1));
+    assert!(matches!(&picked[..], [Effect::CommitText { text }] if text.ends_with(' ')));
+    assert_eq!(edits(&h.key(".")), [rb(" ", ".")]);
+    // A word typed and spaced by hand keeps its space.
+    h.type_word("and");
+    h.key("space");
+    assert_eq!(edits(&h.key(",")), [commit(",")]);
+}
+
+// ---- the space bar's cursor ----------------------------------------------
+
+/// The cursor keys an effect list sends, in order ("L"/"R").
+fn moves(fx: &[Effect]) -> String {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::Key { key, .. } if key == "left" => Some('L'),
+            Effect::Key { key, .. } if key == "right" => Some('R'),
+            _ => None,
+        })
+        .collect()
+}
+
+fn texts(fx: &[Effect]) -> Vec<String> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::CommitText { text } | Effect::SetComposing { text } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn dragging_space_moves_the_cursor_a_character_per_12_6_dp_after_17_dp() {
+    let mut h = H::new();
+    let (x, y) = super::centre(&h.s, "space");
+    let mut all = ev(&mut h, MotionAction::Down, 0, (x, y), 1000);
+    // Not within the first 180 ms, however far.
+    all.extend(ev(&mut h, MotionAction::Move, 0, (x - 30.0 * DP, y), 1100));
+    assert_eq!(moves(&all), "");
+    // Then 30 dp: one character at 17 dp, one more at 29.6 dp.
+    let fx = ev(&mut h, MotionAction::Move, 0, (x - 30.0 * DP, y), 1200);
+    assert_eq!(
+        (moves(&fx).as_str(), haptics(&fx).as_slice()),
+        ("LL", &[HapticKind::Tick][..])
+    );
+    all.extend(fx);
+    all.extend(ev(&mut h, MotionAction::Move, 0, (x - 31.0 * DP, y), 1250));
+    assert_eq!(moves(&all), "LL", "the same step: nothing");
+    // Back past the press to one right of it; vertical drift is ignored.
+    all.extend(ev(
+        &mut h,
+        MotionAction::Move,
+        0,
+        (x + 20.0 * DP, y + 15.0 * DP),
+        1300,
+    ));
+    assert_eq!(moves(&all), "LLRRR");
+    let up = ev(&mut h, MotionAction::Up, 0, (x + 20.0 * DP, y), 1400);
+    assert_eq!(moves(&up), "", "lifted where the finger is: no extra move");
+    all.extend(up);
+    assert!(texts(&all).is_empty(), "a drag never types: {all:?}");
+}
+
+#[test]
+fn a_space_lifted_within_180_ms_is_a_space_however_far_it_drifted() {
+    let mut h = H::new();
+    let (x, y) = super::centre(&h.s, "space");
+    let mut fx = ev(&mut h, MotionAction::Down, 0, (x, y), 1000);
+    fx.extend(ev(&mut h, MotionAction::Move, 0, (x + 50.0 * DP, y), 1100));
+    fx.extend(ev(&mut h, MotionAction::Up, 0, (x + 50.0 * DP, y), 1170));
+    assert_eq!(
+        (moves(&fx).as_str(), texts(&fx)),
+        ("", vec![" ".to_string()])
+    );
+    // Lifted later where no move event came: the lift's position counts.
+    ev(&mut h, MotionAction::Down, 0, (x, y), 2000);
+    let fx = ev(&mut h, MotionAction::Up, 0, (x + 40.0 * DP, y), 2300);
+    assert_eq!(moves(&fx), "RR");
+    assert!(texts(&fx).is_empty(), "no stray space");
+}
+
+#[test]
+fn held_still_space_types_one_space_and_a_cancelled_drag_none() {
+    let mut h = H::new();
+    let (x, y) = super::centre(&h.s, "space");
+    ev(&mut h, MotionAction::Down, 0, (x, y), 1000);
+    assert_eq!(texts(&ev(&mut h, MotionAction::Up, 0, (x, y), 3000)), [" "]);
+    // Cancelled, or the field changed, during a drag: nothing typed.
+    for cancel in [true, false] {
+        let mut h = H::new();
+        let (x, y) = super::centre(&h.s, "space");
+        ev(&mut h, MotionAction::Down, 0, (x, y), 1000);
+        ev(&mut h, MotionAction::Move, 0, (x + 20.0 * DP, y), 1200);
+        if cancel {
+            assert!(edits(&h.s.cancel_all()).is_empty());
+        } else {
+            super::open(&mut h.s, TEXT, "");
+        }
+        let fx = ev(&mut h, MotionAction::Up, 0, (x + 20.0 * DP, y), 1300);
+        assert!(edits(&fx).is_empty(), "cancel {cancel}: {fx:?}");
+    }
+}
+
+#[test]
+fn a_drag_settles_the_word_being_typed_first_and_a_second_finger_types_its_key() {
+    let mut h = H::new();
+    h.type_word("ab");
+    let (x, y) = super::centre(&h.s, "space");
+    ev(&mut h, MotionAction::Down, 0, (x, y), 10_000);
+    let fx = ev(&mut h, MotionAction::Move, 0, (x - 20.0 * DP, y), 10_200);
+    let finish = fx.iter().position(|e| matches!(e, Effect::FinishComposing));
+    let left = fx
+        .iter()
+        .position(|e| matches!(e, Effect::Key { key, .. } if key == "left"));
+    assert!(
+        matches!((finish, left), (Some(f), Some(l)) if f < l),
+        "{fx:?}"
+    );
+    // A second finger during the drag types its key; the drag stays silent.
+    let k = super::centre(&h.s, "k");
+    assert!(texts(&ev(&mut h, MotionAction::PointerDown, 1, k, 10_300)).is_empty());
+    assert_eq!(
+        texts(&ev(&mut h, MotionAction::PointerUp, 1, k, 10_350)),
+        ["k"]
+    );
+    assert!(texts(&ev(&mut h, MotionAction::Up, 0, (x - 20.0 * DP, y), 10_400)).is_empty());
+    // Before a drag, a second finger rolls the space over (typed first).
+    ev(&mut h, MotionAction::Down, 0, (x, y), 11_000);
+    let fx = ev(&mut h, MotionAction::PointerDown, 1, k, 11_050);
+    assert_eq!(texts(&fx).last().map(String::as_str), Some("k "), "{fx:?}");
+    ev(&mut h, MotionAction::PointerUp, 1, k, 11_100);
+    let fx = ev(&mut h, MotionAction::Up, 0, (x, y), 11_150);
+    assert!(texts(&fx).is_empty() && moves(&fx).is_empty(), "{fx:?}");
+}
+
+// ---- slides from ?123 and Shift; the field's mark --------------------------
+
+#[test]
+fn a_slide_from_shift_onto_a_key_types_it_shifted_and_the_case_returns() {
+    let mut h = H::new();
+    h.type_word("ok");
+    h.key("space");
+    let shift = super::centre(&h.s, "Shift");
+    ev(&mut h, MotionAction::Down, 0, shift, 10_000);
+    let a = super::centre(&h.s, "a");
+    ev(&mut h, MotionAction::Move, 0, a, 10_100);
+    assert_eq!(texts(&ev(&mut h, MotionAction::Up, 0, a, 10_150)), ["A"]);
+    assert_eq!(
+        texts(&tap(&mut h, "b", 11_000)),
+        ["Ab"],
+        "shift is off again"
+    );
+}
+
+#[test]
+fn a_slide_from_123_onto_a_symbol_types_it_and_returns_to_the_letters() {
+    let mut h = H::new();
+    let switch = super::centre(&h.s, "?123");
+    ev(&mut h, MotionAction::Down, 0, switch, 10_000);
+    assert_eq!(snapshot(&h.s).layer, "sym", "?123 switches as it goes down");
+    let hash = super::centre(&h.s, "#");
+    ev(&mut h, MotionAction::Move, 0, hash, 10_100);
+    assert_eq!(texts(&ev(&mut h, MotionAction::Up, 0, hash, 10_150)), ["#"]);
+    assert_eq!(snapshot(&h.s).layer, "base");
+    // A tap stays on the symbols.
+    let fx = tap(&mut h, "?123", 11_000);
+    assert!(texts(&fx).is_empty());
+    assert_eq!(snapshot(&h.s).layer, "sym");
+}
+
+#[test]
+fn the_comma_key_types_at_in_email_fields_and_slash_in_url_fields() {
+    use crate::session::{EditorKind, EditorProfile};
+    for (kind, mark) in [
+        (EditorKind::Email, "@"),
+        (EditorKind::Url, "/"),
+        (EditorKind::Text, ","),
+    ] {
+        let mut h = H::with(Config::default_config(), EditorProfile { kind, ..TEXT });
+        assert!(
+            snapshot(&h.s).keys.iter().any(|k| k.label == mark),
+            "{kind:?}"
+        );
+        h.type_word("me");
+        let fx = h.key(mark);
+        assert!(
+            texts(&fx).iter().any(|t| t.ends_with(mark)),
+            "{kind:?}: {fx:?}"
+        );
+    }
+}
+
+// ---- delete: slide and hold ----------------------------------------------
+
+/// A field whose text before the cursor is `before`.
+fn field(before: &str) -> H {
+    let mut h = H::new();
+    super::open(&mut h.s, TEXT, before);
+    h
+}
+
+fn selections(fx: &[Effect]) -> Vec<(u32, u32)> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::SetSelection { start, end } => Some((start.0, end.0)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Fire the last timer at its due time, measured from `t`.
+fn fire(h: &mut H, fx: &[Effect], t: u64) -> (u32, Vec<Effect>) {
+    let (token, delay) = super::timers(fx).next_back().expect("a timer");
+    let fx = h.s.timer(token, t + u64::from(delay));
+    (delay, h.pump(fx))
+}
+
+#[test]
+fn a_slide_left_from_delete_selects_whole_words_and_the_lift_deletes_them() {
+    let mut h = field("hello big world");
+    let (x, y) = super::centre(&h.s, "Backspace");
+    ev(&mut h, MotionAction::Down, 0, (x, y), 1000);
+    // Under 53 dp nothing; then the word before the cursor, and another
+    // each 36 dp (a word takes the space after it).
+    assert!(selections(&ev(&mut h, MotionAction::Move, 0, (x - 50.0 * DP, y), 1050)).is_empty());
+    let fx = ev(&mut h, MotionAction::Move, 0, (x - 60.0 * DP, y), 1100);
+    assert_eq!(selections(&fx), [(10, 15)]);
+    assert_eq!(haptics(&fx), [HapticKind::Tick]);
+    let fx = ev(&mut h, MotionAction::Move, 0, (x - 95.0 * DP, y), 1150);
+    assert_eq!(selections(&fx), [(6, 15)]);
+    let fx = ev(&mut h, MotionAction::Up, 0, (x - 95.0 * DP, y), 1200);
+    assert_eq!(
+        edits(&fx),
+        [
+            Effect::SetSelection {
+                start: Utf16(15),
+                end: Utf16(15)
+            },
+            Effect::DeleteBefore { utf16: Utf16(9) }
+        ],
+        "the selected words go, nothing more"
+    );
+    // Slid out and back: nothing deleted, the cursor where it was.
+    let mut h = field("hello big world");
+    ev(&mut h, MotionAction::Down, 0, (x, y), 1000);
+    ev(&mut h, MotionAction::Move, 0, (x - 60.0 * DP, y), 1100);
+    let fx = ev(&mut h, MotionAction::Move, 0, (x - 10.0 * DP, y), 1150);
+    assert_eq!(selections(&fx), [(15, 15)]);
+    assert!(edits(&ev(&mut h, MotionAction::Up, 0, (x - 10.0 * DP, y), 1200)).is_empty());
+}
+
+#[test]
+fn delete_types_as_it_lifts_unless_it_moved_32_dp_left() {
+    let mut h = field("ab.");
+    let (x, y) = super::centre(&h.s, "Backspace");
+    assert!(edits(&ev(&mut h, MotionAction::Down, 0, (x, y), 1000)).is_empty());
+    ev(&mut h, MotionAction::Move, 0, (x - 20.0 * DP, y), 1050);
+    let fx = ev(&mut h, MotionAction::Up, 0, (x - 20.0 * DP, y), 1100);
+    assert_eq!(edits(&fx), [Effect::DeleteBefore { utf16: Utf16(1) }]);
+    ev(&mut h, MotionAction::Down, 0, (x, y), 2000);
+    ev(&mut h, MotionAction::Move, 0, (x - 40.0 * DP, y), 2050);
+    assert!(edits(&ev(&mut h, MotionAction::Up, 0, (x - 40.0 * DP, y), 2100)).is_empty());
+}
+
+#[test]
+fn held_delete_pauses_at_the_boundary_then_removes_words_at_a_steady_pace() {
+    let mut h = field("one two three");
+    let (x, y) = super::centre(&h.s, "Backspace");
+    let mut fx = ev(&mut h, MotionAction::Down, 0, (x, y), 1000);
+    let (mut t, mut delays, mut deleted, mut ticks) = (1000, Vec::new(), Vec::new(), 0);
+    for _ in 0..9 {
+        let (delay, next) = fire(&mut h, &fx, t);
+        t += u64::from(delay);
+        delays.push(delay);
+        // Backspacing into a word adopts it: its characters go from the
+        // composing word; a whole word is deleted before the cursor.
+        match edits(&next).as_slice() {
+            [Effect::DeleteBefore { utf16 }] => deleted.push(utf16.0),
+            [] => {}
+            _ => deleted.push(1),
+        }
+        ticks += haptics(&next)
+            .iter()
+            .filter(|k| **k == HapticKind::Tick)
+            .count();
+        fx = next;
+    }
+    // "three" a character at a time, then "two " and "one " whole.
+    assert_eq!(delays, [400, 50, 50, 50, 50, 900, 500, 500, 500]);
+    assert_eq!(deleted, [1, 1, 1, 1, 1, 4, 4]);
+    assert_eq!(ticks, 2, "a tick per word");
+    let fx = ev(&mut h, MotionAction::Up, 0, (x, y), t);
+    assert!(edits(&fx).is_empty(), "the lift adds no delete");
+    assert_eq!(h.s.pending_timers(), 0, "the repeat stops at the lift");
+}
+
+/// Settings › Hold delay and Delete speed: a menu opens at the hold delay,
+/// Delete repeats 100 ms later at its speed, but whole words wait even at 40 letters/s.
+#[test]
+fn the_hold_delay_and_delete_speed_settings_time_held_keys() {
+    let mut h = field("one two three");
+    let mut cfg = crate::config::Config::default_config();
+    (cfg.hold_ms, cfg.delete_rate) = (200, 40);
+    h.s.set_config(cfg);
+    let (e, delete) = (super::centre(&h.s, "e"), super::centre(&h.s, "Backspace"));
+    let fx = ev(&mut h, MotionAction::Down, 0, e, 1000);
+    assert_eq!(fire(&mut h, &fx, 1000).0, 200);
+    ev(&mut h, MotionAction::Up, 0, e, 1300);
+    let mut fx = ev(&mut h, MotionAction::Down, 0, delete, 2000);
+    let (mut t, mut delays) = (2000, Vec::new());
+    for _ in 0..8 {
+        let (delay, next) = fire(&mut h, &fx, t);
+        (t, fx) = (t + u64::from(delay), next);
+        delays.push(delay);
+    }
+    // "three" and the menu's "|" a character at a time, then "two " whole.
+    assert_eq!(delays, [300, 25, 25, 25, 25, 25, 1075, 400]);
+}
+
+#[test]
+fn a_held_delete_deletes_an_emoji_whole() {
+    let mut h = field("ok 👍🏽");
+    let (x, y) = super::centre(&h.s, "Backspace");
+    let fx = ev(&mut h, MotionAction::Down, 0, (x, y), 1000);
+    let (_, fx) = fire(&mut h, &fx, 1000);
+    assert_eq!(edits(&fx), [Effect::DeleteBefore { utf16: Utf16(4) }]);
+}
+
+#[test]
+fn the_dataset_records_a_delete_slide_and_held_word_deletes_as_such() {
+    use crate::dataset::{Body, EditOp, Outcome, Via};
+    let mut h = field("hello big world");
+    h.s.dataset_configure(Some("run".into()));
+    let (x, y) = super::centre(&h.s, "Backspace");
+    ev(&mut h, MotionAction::Down, 0, (x, y), 1000);
+    ev(&mut h, MotionAction::Move, 0, (x - 60.0 * DP, y), 1100);
+    ev(&mut h, MotionAction::Up, 0, (x - 60.0 * DP, y), 1200);
+    // Held: "big " goes whole once "hello " ... the last word is gone.
+    let mut fx = ev(&mut h, MotionAction::Down, 1, (x, y), 3000);
+    let mut t = 3000;
+    for _ in 0..6 {
+        let (delay, next) = fire(&mut h, &fx, t);
+        t += u64::from(delay);
+        fx = next;
+    }
+    ev(&mut h, MotionAction::Up, 1, (x, y), t);
+    let rs = h.s.take_dataset_records();
+    let gestures: Vec<_> = rs
+        .iter()
+        .filter_map(|r| match &r.body {
+            Body::Gesture(g) => Some(g.as_ref()),
+            _ => None,
+        })
+        .collect();
+    let slide = gestures.iter().find(|g| g.pointer == Some(0)).unwrap();
+    assert_eq!(slide.outcome, Outcome::DeleteSlide);
+    assert_eq!(
+        slide.actions.iter().map(|a| a.via).collect::<Vec<_>>(),
+        [Via::Slide]
+    );
+    let held = gestures.iter().find(|g| g.pointer == Some(1)).unwrap();
+    assert_eq!(held.outcome, Outcome::Repeat);
+    assert!(held.actions.iter().any(|a| a.via == Via::WordRepeat));
+    let deletes: Vec<_> = rs
+        .iter()
+        .filter_map(|r| match &r.body {
+            Body::Edit(e) => match &e.op {
+                EditOp::Delete { utf16, removed } => Some((e.cause, *utf16, removed.clone())),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        deletes[0],
+        (Some(slide.gesture), 5, None),
+        "the app's text is never recorded"
+    );
+    // " big" a character at a time, then "hello " whole.
+    let held_deletes: Vec<u32> = deletes[1..].iter().map(|d| d.1).collect();
+    assert_eq!(held_deletes, [1, 1, 1, 1, 6]);
+    assert!(deletes[1..].iter().all(|d| d.0 == Some(held.gesture)));
+}

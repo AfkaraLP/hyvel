@@ -1,0 +1,103 @@
+plugins {
+    id 'com.android.application'
+}
+
+apply from: rootProject.file('signing.gradle')
+
+android {
+    // Code namespace. The installable identity is applicationId below; the
+    // display name lives in resources, so renaming never changes either.
+    namespace 'supply.notes.devkeyboard'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'supply.notes.devkeyboard.dev'
+        minSdk 31
+        targetSdk 36
+        versionCode 95
+        versionName '0.7.37-alpha'
+        ndk { abiFilters 'x86_64', 'arm64-v8a' }
+    }
+
+    signingConfigs {
+        dev {
+            if (hyvelSigning) {
+                storeFile hyvelSigning.storeFile
+                storePassword hyvelSigning.storePassword
+                keyAlias hyvelSigning.keyAlias
+                keyPassword hyvelSigning.keyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            // Development build: optimised native code, readable Java, dev key.
+            minifyEnabled false
+            if (hyvelSigning) signingConfig signingConfigs.dev
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+        unitTests.all {
+            // `mise run dataset:demo`: a host build of the native library for
+            // the JNI demonstration export (DatasetDemoExportTest); rerun
+            // whenever it is given.
+            def hostNative = System.getenv('HYVEL_HOST_NATIVE')
+            if (hostNative) {
+                systemProperty 'java.library.path', hostNative
+                inputs.property('hyvelHostNative', hostNative)
+                outputs.upToDateWhen { false }
+            }
+        }
+    }
+
+    packagingOptions {
+        jniLibs { useLegacyPackaging false }
+    }
+}
+
+dependencies {
+    implementation 'androidx.autofill:autofill:1.3.0'
+    implementation 'androidx.recyclerview:recyclerview:1.4.0'
+    testImplementation 'junit:junit:4.13.2'
+    // Real org.json for JVM tests (the android.jar stub returns defaults); test-only, not shipped.
+    testImplementation 'org.json:json:20240303'
+}
+
+// Native code is built by Cargo, not by AGP's CMake/ndk-build integration.
+// Staging (scripts/build-native.sh: both ABIs' libkeyboardcore.so) is a
+// prerequisite of the packaging tasks that
+// consume jniLibs/ and assets/ only -- never of preBuild -- so JVM unit tests
+// (:app:testReleaseUnitTest) need neither an NDK nor Cargo. Declared inputs
+// and outputs let Gradle skip staging when no native input changed; Cargo
+// still owns the compilation graph (see docs/getting-started.md).
+def repoRoot = rootProject.file('..')
+def nativeAbis = ['x86_64', 'arm64-v8a']
+def stageNative = tasks.register('cargoBuild', Exec) {
+    group = 'build'
+    description = 'Builds and stages the JNI libraries (scripts/build-native.sh release)'
+    workingDir repoRoot
+    commandLine 'scripts/build-native.sh', 'release'
+    inputs.files(fileTree(new File(repoRoot, 'crates')))
+        .withPropertyName('rustSources').withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'scripts/build-native.sh'].collect { new File(repoRoot, it) })
+        .withPropertyName('buildDefinition').withPathSensitivity(PathSensitivity.RELATIVE)
+    // The NDK choice changes the linked output (build-native.sh pins a default).
+    inputs.property('ndkHome', providers.environmentVariable('ANDROID_NDK_HOME').orElse(''))
+    outputs.files(nativeAbis.collect { file("src/main/jniLibs/$it/libkeyboardcore.so") })
+        .withPropertyName('stagedNative')
+}
+tasks.configureEach { t ->
+    boolean packaging = t.name ==~ /merge\w*(JniLibFolders|Assets)/ && !t.name.contains("Test")
+    // Lint reads the staged assets: every lint task, incl. the lint-model
+    // writers (generate*LintVitalReportModel), which a clean build runs.
+    boolean lint = t.name.toLowerCase().contains('lint') && !t.name.contains('Test')
+    if (packaging || lint) t.dependsOn stageNative
+}

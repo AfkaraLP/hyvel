@@ -1,0 +1,147 @@
+package supply.notes.devkeyboard;
+
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import java.io.*;
+import java.nio.file.Files;
+import java.util.Arrays;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import static org.junit.Assert.*;
+
+/**
+ * The encrypted recovery draft keeps a dictation's audio and text across
+ * process death, and never silently loses, overwrites or exposes it. Real
+ * AES-GCM and filesystem; no microphone or provider.
+ */
+public class VoiceRecoveryFilesTest {
+    @Rule public TemporaryFolder tmp = new TemporaryFolder();
+    private static final long NOW = 1_800_000_000_000L;
+    private static final String ID = "1b4e28ba-2fa1-11d2-883f-0016d3cca427";
+
+    private final SecretKey key = newKey();
+
+    private static SecretKey newKey() {
+        try {
+            KeyGenerator generator = KeyGenerator.getInstance("AES");
+            generator.init(256);
+            return generator.generateKey();
+        } catch (Exception e) { throw new AssertionError(e); }
+    }
+
+    final class Metadata implements VoiceRecoveryFiles.Metadata {
+        final File file;
+        boolean failWrite;
+        Metadata(String name) { file = new File(tmp.getRoot(), name); }
+        @Override public byte[] read() throws IOException {
+            try (FileInputStream in = new FileInputStream(file)) { return in.readAllBytes(); }
+        }
+        @Override public void write(byte[] bytes) throws IOException {
+            if (failWrite) throw new IOException("Synthetic disk failure");
+            Files.write(file.toPath(), bytes);
+        }
+        @Override public void delete() throws IOException { Files.deleteIfExists(file.toPath()); }
+        @Override public void setAside() throws IOException {
+            Files.move(file.toPath(), new File(file.getPath() + ".unreadable").toPath());
+        }
+    }
+    Metadata metadata, transcripts;
+    File audio;
+    @Before public void files() {
+        metadata = new Metadata("metadata.enc");
+        transcripts = new Metadata("transcripts.enc");
+        audio = new File(tmp.getRoot(), "audio.enc");
+    }
+    VoiceRecoveryFiles store() { return new VoiceRecoveryFiles(audio, metadata, transcripts, () -> key); }
+    static short[] samples(int count, int offset) {
+        short[] values = new short[count];
+        for (int i = 0; i < count; i++) values[i] = (short) (i * 13 + offset);
+        return values;
+    }
+    static void expectIo(Throwing action) throws Exception {
+        try { action.run(); fail("expected storage rejection"); }
+        catch (IOException expected) { /* data remains owned */ }
+    }
+    interface Throwing { void run() throws Exception; }
+
+    @Test public void reopenAfterDeathKeepsCompleteSecondsAndDropsATornAppend() throws Exception {
+        VoiceRecoveryFiles first = store();
+        var draft = first.start(ID, "synthetic snapshot", "{\"field\":\"text\"}", NOW);
+        short[] captured = samples(VoiceSignal.RATE + 517, 17);
+        first.append(draft.id(), captured, captured.length);
+        assertFalse("encrypted at rest", new String(metadata.read(), java.nio.charset.StandardCharsets.UTF_8).contains("synthetic snapshot"));
+        // Abrupt process death: the unfinished subsecond chunk is not yet durable.
+        VoiceRecoveryFiles reopened = store();
+        assertEquals(draft, reopened.load(NOW + 1000));
+        assertArrayEquals(Arrays.copyOf(captured, VoiceSignal.RATE), reopened.audio(draft.id()));
+        short[] tail = samples(333, 29);
+        reopened.append(draft.id(), tail, tail.length);
+        reopened.flush(draft.id());
+        long complete = audio.length();
+        try (DataOutputStream out = new DataOutputStream(new FileOutputStream(audio, true))) {
+            out.writeInt(200); out.write(new byte[37]); // death during the next append
+        }
+        VoiceRecoveryFiles again = store();
+        again.load(NOW + 2000);
+        short[] expected = Arrays.copyOf(captured, VoiceSignal.RATE + tail.length);
+        System.arraycopy(tail, 0, expected, VoiceSignal.RATE, tail.length);
+        assertArrayEquals("resume neither loses nor duplicates", expected, again.audio(draft.id()));
+        assertEquals("the torn append is removed before resume", complete, audio.length());
+    }
+
+    @Test public void theOriginalSurvivesAFailedWriteAndAnOldDraftNeverOverwritesItsReplacement() throws Exception {
+        VoiceRecoveryFiles files = store();
+        var old = files.start(ID, "audio only", "", NOW);
+        assertTrue(files.checkpoint(old.id(), "original transcript"));
+        metadata.failWrite = true;
+        expectIo(() -> files.checkpoint(old.id(), "cleaned transcript"));
+        metadata.failWrite = false;
+        assertEquals("original transcript", store().load(NOW).snapshot());
+
+        files.delete(old.id());
+        var next = files.start(java.util.UUID.randomUUID().toString(), "new", "", NOW + 1);
+        files.append(old.id(), new short[] {8, 9}, 2);
+        files.flush(old.id());
+        assertFalse(files.checkpoint(old.id(), "late old result"));
+        files.delete(old.id());
+        assertEquals(next, files.load(NOW + 1));
+        assertEquals(0, files.audio(next.id()).length);
+        expectIo(() -> files.start(ID, "must not overwrite unfinished", "", NOW + 2));
+    }
+
+    /** Recent transcripts outlive the draft, encrypted; an unreadable list is set aside, not overwritten. */
+    @Test public void recentTranscriptsAreKeptEncryptedAndAnUnreadableListIsSetAside() throws Exception {
+        VoiceRecoveryFiles files = store();
+        assertEquals("[]", files.transcripts());
+        String list = "[{\"original\":\"never lost\",\"cleaned\":null,\"edited\":null,\"version\":\"original\"}]";
+        files.saveTranscripts(list);
+        assertFalse("encrypted at rest", new String(transcripts.read(), java.nio.charset.StandardCharsets.UTF_8).contains("never lost"));
+        files.start(ID, "audio only", "", NOW);
+        files.delete(ID);
+        assertEquals("a discarded draft keeps the transcripts", list, store().transcripts());
+        byte[] sealed = transcripts.read();
+        sealed[sealed.length - 1] ^= 1;
+        Files.write(transcripts.file.toPath(), sealed);
+        expectIo(() -> store().transcripts());
+        assertTrue("set aside", new File(transcripts.file.getPath() + ".unreadable").exists());
+        assertEquals("[]", store().transcripts());
+        store().saveTranscripts(list);
+        assertEquals(list, store().transcripts());
+    }
+
+    @Test public void tamperingOrAnotherKeyFailsClosedWithoutDeletingTheDraft() throws Exception {
+
+        VoiceRecoveryFiles files = store();
+        files.start(ID, "unfinished", "", NOW);
+        expectIo(() -> new VoiceRecoveryFiles(audio, metadata, transcripts, VoiceRecoveryFilesTest::newKey).load(NOW));
+        byte[] meta = metadata.read();
+        meta[meta.length - 1] ^= 1;
+        Files.write(metadata.file.toPath(), meta);
+        VoiceRecoveryFiles blocked = store();
+        expectIo(() -> blocked.load(NOW));
+        expectIo(() -> blocked.start(ID, "new", "", NOW));
+        assertArrayEquals("nothing overwritten", meta, metadata.read());
+    }
+}

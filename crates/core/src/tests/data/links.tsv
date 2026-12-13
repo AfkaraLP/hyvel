@@ -1,0 +1,56 @@
+# Incoming Android share, cleaned link, optional sharing.sh preview. Missing output rejects the input.
+Title https://example.org/a%20b?utm_source=x&tag=a%2Bb&tag=a+b&gclid=z#here	https://example.org/a%20b?tag=a%2Bb&tag=a+b#here
+https://example.org/?si=a&s=2&t=yes&ref=ID&fbclid=1	https://example.org/?si=a&s=2&t=yes&ref=ID
+https://example.org/?utm_medium=a&X-Amz-Signature=abc	https://example.org/?utm_medium=a&X-Amz-Signature=abc
+https://example.org/å?UTM_Campaign=news#?utm_foo=1	https://example.org/å#?utm_foo=1
+https://x.com/demo/status/42?s=20&t=abc	https://x.com/demo/status/42	https://sharing.sh/x/42
+Watch https://mobile.twitter.com/A_1/status/123?ref_src=hi&other=keep#top	https://mobile.twitter.com/A_1/status/123?other=keep#top	https://sharing.sh/x/123
+https://x.com/search?q=foo&t=x	https://x.com/search?q=foo&t=x
+https://x.com.evil.example/user/status/123?s=20	https://x.com.evil.example/user/status/123?s=20
+https://x.com/user/status/123/else	https://x.com/user/status/123/else
+https://youtu.be/abc?si=tracking&t=85	https://youtu.be/abc?t=85
+https://www.youtube.com/watch?v=abc&list=PLx&index=1&feature=shared&t=1m4s&si=z	https://www.youtube.com/watch?v=abc&list=PLx&index=1&t=1m4s
+https://youtube.com/shorts/ABC_d3FZ-01?si=abc&t=22#x	https://www.youtube.com/watch?v=ABC_d3FZ-01&t=22#x	https://sharing.sh/ABC_d3FZ-01?t=22
+https://youtu.be.evil.example/abc?si=essential	https://youtu.be.evil.example/abc?si=essential
+https://x.com@evil.example/post
+https://x.com/a/status/1 https://example.org/
+javascript:alert(1)
+content://photos/picture
+https:///missing
+https://example.org/%xx
+https://open.spotify.com/track/1?si=share	https://open.spotify.com/track/1
+https://example.org/a?sig=demo&utm_source=abc	https://example.org/a?sig=demo&utm_source=abc
+https://example.org/s?a=b#question?utm_content=b	https://example.org/s?a=b#question?utm_content=b
+https://x.com/i/status/123?t=key&s=19	https://x.com/i/status/123	https://sharing.sh/x/123
+https://www.instagram.com/reel/demo/?igsh=abc	https://www.instagram.com/reel/demo/	https://sharing.sh/r/demo
+https://x.com:8123/demo/status/42?t=1	https://x.com:8123/demo/status/42?t=1
+https://www.youtube.com/playlist?list=PLx&si=1	https://www.youtube.com/playlist?list=PLx
+https://m.youtube.com/shorts/ABC_d3FZ-01?v=def&si=abc	https://m.youtube.com/shorts/ABC_d3FZ-01?v=def
+https://www.youtube.com/watch?v=abc&lc=comment&si=share#t=15	https://www.youtube.com/watch?v=abc&lc=comment#t=15
+https://x.com/demo/status/42?sig=test&t=secret	https://x.com/demo/status/42?sig=test&t=secret
+https://example.org:8080/a?utm_source=x&flag&empty=&tag=one&tag=two	https://example.org:8080/a?flag&empty=&tag=one&tag=two
+# Post and media selection survive. Arbitrary query fields and fragments stay on the direct link.
+https://x.com/demo/status/42/photo/2?s=19&t=test Title	https://x.com/demo/status/42/photo/2	https://sharing.sh/x/demo/42/p2
+https://twitter.com/demo/status/42/video/1?ref_url=ignored	https://twitter.com/demo/status/42/video/1	https://sharing.sh/x/demo/42/v1
+https://x.com/i/web/status/42?s=19	https://x.com/i/web/status/42	https://sharing.sh/x/42
+Watch https://youtu.be/ABC_d3FZ-01?si=discard&t=1m5s	https://youtu.be/ABC_d3FZ-01?t=1m5s	https://sharing.sh/ABC_d3FZ-01?t=65
+https://www.youtube.com/watch?v=ABC_d3FZ-01&feature=shared#t=15	https://www.youtube.com/watch?v=ABC_d3FZ-01#t=15	https://sharing.sh/ABC_d3FZ-01?t=15
+https://m.youtube.com/watch?si=drop&v=ABC_d3FZ-01&start=85&other=keep	https://m.youtube.com/watch?v=ABC_d3FZ-01&start=85&other=keep	https://sharing.sh/ABC_d3FZ-01?t=85
+https://www.youtube.com/live/ABC_d3FZ-01?si=drop	https://www.youtube.com/live/ABC_d3FZ-01	https://sharing.sh/ABC_d3FZ-01
+https://www.instagram.com/p/ABC_123-xy/?img_index=2&igsh=drop&extra=keep#top	https://www.instagram.com/p/ABC_123-xy/?img_index=2&extra=keep#top	https://sharing.sh/p/ABC_123-xy?i=2
+https://www.instagram.com/creator/reels/ABC_123-xy/?igsh=drop	https://www.instagram.com/creator/reels/ABC_123-xy/	https://sharing.sh/r/ABC_123-xy
+https://bsky.app/profile/Demo.example/post/3kexampleabcd?utm_campaign=discard#top	https://bsky.app/profile/Demo.example/post/3kexampleabcd#top	https://sharing.sh/b/demo.example/3kexampleabcd
+https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx/post/3kexampleabcd	https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx/post/3kexampleabcd	https://sharing.sh/b/did:plc:abcdefghijklmnopqrstuvwx/3kexampleabcd
+# Protect destinations that would be lost in a preview.
+https://youtu.be/ABC_d3FZ-01?t=120&list=PLdemo&index=4&si=drop	https://youtu.be/ABC_d3FZ-01?t=120&list=PLdemo&index=4
+https://youtube.com/shorts/ABC_d3FZ-01?si=drop&lc=comment	https://www.youtube.com/watch?v=ABC_d3FZ-01&lc=comment
+https://youtube.com/watch?v=ABC_d3FZ-01&v=XYZ_d3FZ-01	https://youtube.com/watch?v=ABC_d3FZ-01&v=XYZ_d3FZ-01
+https://youtube.com/watch?v=ABC_d3FZ-01&t=30&end=50	https://youtube.com/watch?v=ABC_d3FZ-01&t=30&end=50
+https://youtu.be/ABC_d3FZ-01?si=keep&signature=demo	https://youtu.be/ABC_d3FZ-01?si=keep&signature=demo
+https://instagram.com/stories/example/42/?igsh=drop	https://instagram.com/stories/example/42/
+https://instagram.com/p/ABC_123-xy/?img_index=21	https://instagram.com/p/ABC_123-xy/?img_index=21
+https://bsky.app/profile/demo.example	https://bsky.app/profile/demo.example
+https://bsky.app.example/profile/demo.example/post/3kexampleabcd	https://bsky.app.example/profile/demo.example/post/3kexampleabcd
+https://youtube.com:443/watch?v=ABC_d3FZ-01&si=drop	https://youtube.com:443/watch?v=ABC_d3FZ-01
+https://youtube.com.example/shorts/ABC_d3FZ-01?si=keep	https://youtube.com.example/shorts/ABC_d3FZ-01?si=keep
+https://sharing.sh/x/42	https://sharing.sh/x/42
