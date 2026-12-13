@@ -50,11 +50,10 @@ It hashes the downloaded ZIP against GitHub’s immutable artifact digest, rejec
 unexpected ZIP entries, verifies APK structure and creates a digest
 manifest. It does not recompile.
 
-Default dispatch is **verification only**. Selecting `publish_draft` promotes
-the APK to a **draft prerelease** in the `releases` environment; a maintainer
-publishes it by hand. The credentialed job does not execute application source
-or build dependencies. It checks the bound manifest and the APK hash before
-draft publication.
+Leave `publish_draft` off for **verification only**. Turning it on creates
+an unsigned draft prerelease in the `releases` environment. That job checks
+the bound manifest and APK hash without running application code or build
+dependencies. Android cannot install the draft APK.
 
 CI artifacts remain unsigned. For public alpha releases, a maintainer
 signs the verified APK offline with the public alpha key. The certificate
@@ -63,11 +62,32 @@ SHA-256 fingerprint for build 96 and its updates is
 The private development key signs a separate series of builds. Both use
 the same package name, so Android only accepts updates within each series.
 
-Check the signature, ZIP alignment and every APK entry against the verified
-payload before publication. Publish the signed APK with `SHA256SUMS` and
-`manifest.json`. The manifest identifies the source run, unsigned and
-signed APK digests and public signing certificate. Keep all signing keys
-outside Git and Actions.
+Check the signature with `apksigner verify --print-certs` and compare the
+certificate with the fingerprint above. Verify ZIP alignment and compare
+every APK entry with the verified payload. Keep keys outside Git and Actions.
+
+In a clean release directory, put the signed APK alongside the verified
+candidate's `manifest.json`, renamed to `ci-manifest.json`. Set `version` and
+`build` from the APK's version name and code, and `cert` to the verified
+SHA-256 fingerprint. Generate the public files with Bash and jq.
+
+```bash
+set -eu
+apk="hyvel-${version}-${build}.apk"
+sha256sum "$apk" > SHA256SUMS
+jq -e --arg apk "$apk" --arg digest "$(cut -d' ' -f1 SHA256SUMS)" \
+  --arg cert "$cert" --arg version "$version" --argjson build "$build" '
+  select(.source.tag == ("v" + $version)) |
+  {source, unsigned_files: .files, signing_certificate_sha256: $cert,
+   files: {($apk): $digest}, package: "supply.notes.devkeyboard.dev",
+   versionCode: $build, versionName: $version}' ci-manifest.json > manifest.json
+```
+
+If using the workflow draft, remove `app-release-unsigned.apk` and the
+unsigned `manifest.json`, then replace the unsigned title and notes.
+Otherwise create a draft prerelease for the verified tag. Upload only
+the signed APK, `SHA256SUMS` and the new `manifest.json`. Check the draft
+asset names and digests against the local files before publishing.
 
 No automatic installation, app-store deployment, GitHub Pages site or
 credential upload is part of CI.
