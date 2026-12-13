@@ -116,6 +116,7 @@ jobs:
           shared-key: perf-workspace-v2
           cache-workspace-crates: true
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      - run: sudo apt-get update -o Acquire::Retries=3
       - run: mise bootstrap packages apply --manager apt --yes
       - run: mise run perf:fetch
       - name: Compare base and candidate

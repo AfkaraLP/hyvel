@@ -88,6 +88,7 @@ final class UserSettings {
             JSONObject next = new JSONObject(values.toString());
             int dot = key.indexOf('.');
             (dot < 0 ? next : next.getJSONObject(key.substring(0, dot))).put(field(key), value);
+            if (key.equals("primary") || key.equals("secondary")) next.put("language", "auto");
             if (custom != null) next.put("theme_custom", custom);
             return store(next.toString());
         } catch (JSONException e) {
@@ -95,10 +96,12 @@ final class UserSettings {
         }
     }
 
-    /** Accept (or withdraw) the cloud voice disclosure: turns voice input on or off. */
-    String setVoiceConsent(boolean accepted) {
+    /** Engine and consent change together. Never transfer local approval to a provider. */
+    String setVoice(String engine, boolean accepted) {
         try {
-            JSONObject r = NativeCore.ask("voice_consent", "settings", values.toString(), "accepted", accepted);
+            JSONObject next = new JSONObject(values.toString());
+            next.getJSONObject("voice").put("engine", engine).put("enabled", false).put("consent_version", 0);
+            JSONObject r = NativeCore.ask("voice_consent", "settings", next.toString(), "accepted", accepted);
             return r.getBoolean("ok") ? store(r.getString("settings")) : r.optString("error");
         } catch (JSONException e) {
             return e.toString();

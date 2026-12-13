@@ -50,7 +50,7 @@ pub struct Request<'a> {
     pub personal: Option<Arc<KeyGrid>>,
     pub mode: LangMode,
     /// −1 (English) … +1 (Swedish), the session's language evidence.
-    pub sv_bias: f32,
+    pub second_bias: f32,
     /// A space or closing mark may change the text here.
     pub correct: bool,
     /// Corrections the user reverted in this field: the text they restored
@@ -78,10 +78,9 @@ pub fn read(
     personal: &Personal,
     r: &Request,
 ) -> Prediction {
-    let weights = weights_for(r.mode, r.sv_bias);
+    let weights = weights_for(r.mode, r.second_bias);
     let loaded = languages.names();
-    // Languages the mode reads that have no model yet (Swedish until its
-    // model ships): their words are kept as typed.
+    // Languages the mode reads that have no model yet (during a change): their words are kept as typed.
     let missing: Vec<&str> = weights
         .iter()
         .filter(|(l, w)| *w > 0.0 && !loaded.contains(l))

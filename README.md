@@ -2,7 +2,7 @@
   <img src="docs/assets/hyvel.svg" alt="" width="104" height="104">
 </p>
 <h1 align="center">Hyvel</h1>
-<p align="center">An Android keyboard for English, Swedish and the sentences in between.</p>
+<p align="center">An Android keyboard for typing and dictating offline.</p>
 <p align="center">
   <a href="docs/getting-started.md">Build</a> ·
   <a href="docs/index.md">Docs</a> ·
@@ -10,38 +10,56 @@
   <a href="LICENSE">MIT</a>
 </p>
 
-Type `sorry jag är sen` without switching keyboards. Hyvel checks both
-languages as you tap or swipe. Hold **A** for **å** and **ä**, or **O** for **ö**.
-The keys stay in the same places when you switch to numbers or symbols.
+Choose any one or two of [eight languages](docs/typing-models.md) for
+taps and swipes. To type `sorry jag är sen` without switching keyboards,
+choose English and Swedish in **Typing**. Set **Start typing in** to
+**Both, automatically**.
 
-Hyvel is an alpha for **Android 12 and newer**. It supports arm64 and x86-64.
-The typing engine runs locally in Rust. Android handles drawing, touch,
-audio and storage.
+Hyvel is in alpha for Android 12 and newer on arm64 and x86-64. The Rust
+typing engine runs on your phone. Android handles drawing, touch, audio
+and storage.
 
 ## Try it
 
+- Open **Layout** and choose QWERTY, QWERTZ, AZERTY, QWERTY with Ñ,
+  Colemak, Workman or Dvorak. Changing the layout keeps your languages.
+  On a foldable, **Split when unfolded** moves the keys closer to your
+  thumbs and keeps the cover keyboard full width.
+- Under **Layout**, open [Symbol shortcuts](docs/key-alternatives.md#symbol-shortcuts)
+  to put `=>` on a long press of Q. You can also replace a key on either
+  symbol page. Hold the new key to type the original symbol.
 - Drag across the space bar to move the cursor. Slide left on Backspace
-  to select words.
-- On a foldable, enable **Split when unfolded** to bring the keys closer
-  to your thumbs. The cover screen keeps the regular layout.
-- Copy a link and tap **Clean link** or **sharing.sh** above the keys.
-  Hold **Paste** to use the current link again. [How link sharing works](docs/clipboard.md)
-- Open the [clipboard](docs/clipboard.md) for recent copies and dictations.
-  Pin a copy to keep it. [Edit the words Hyvel learns](docs/vocabulary-format.md)
-  or export them to another device.
+  to select words. Lift to delete them.
+- Open **Key feel** to adjust vibration, hold delay and cursor speed.
+  To delete one letter at a time, set **Switch to whole words** to
+  **Never**. Tap **Try keys** to test your settings.
+- Open the [clipboard](docs/clipboard.md) to find recent copies and
+  dictations in one list, newest first. Pin a copy to keep it.
+- After copying a link, tap **Clean link** to remove known tracking tags
+  or **sharing.sh** for a chat preview of a supported public post.
+  Hold **Paste** to use the current link again.
+- [Edit your personal vocabulary](docs/vocabulary-format.md) or export it
+  to another device.
 
 ## What leaves your phone?
 
 Typing, suggestions, swipe decoding and link cleanup work offline. Hyvel
-builds sharing.sh links locally. Opening one or fetching its preview
+creates sharing.sh links on your phone. Opening or previewing one
 contacts sharing.sh.
 
-[Dictation](docs/dictation.md) is optional. If you enable it, your chosen
-provider receives audio for transcription. Check the cleanup and context
-options before sending text. You supply the endpoint and API key.
+[Dictation](docs/dictation.md) is off by default. Whisper Tiny comes with
+Hyvel. You can download Whisper Small or English-only Parakeet from
+Hugging Face. All three keep audio on your phone, even if transcription
+fails.
 
-Clipboard history and the [typing log](docs/personal-dataset.md) start off.
-A log export can reconstruct what you typed. Keep it private.
+Cloud dictation requires separate consent and an API key. Your provider
+receives the recording. **Clean up** sends a second request with the
+transcript and available details about the app's package name, the
+field type and whether you're writing prose or code. Hyvel leaves out
+surrounding text.
+
+Clipboard history and the [typing log](docs/personal-dataset.md) are off
+by default. A log export can reconstruct what you typed. Keep it private.
 [Report security issues privately](SECURITY.md).
 
 ## Build and install
@@ -67,7 +85,7 @@ on-screen keyboard settings, then choose it in the keyboard switcher.
 ## Credits
 
 Hyvel means *woodworking plane* in Swedish. Its [typing engine](docs/typing-models.md)
-builds on [hex](https://github.com/anomalyco/hex). The Swedish model uses
+builds on [Hex](https://github.com/anomalyco/hex). The Swedish model uses
 [Språkbanken Text](https://spraakbanken.gu.se) data. The hold menus draw on
 [AOSP LatinIME](https://android.googlesource.com/platform/packages/inputmethods/LatinIME).
 

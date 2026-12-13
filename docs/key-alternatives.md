@@ -1,13 +1,53 @@
-# Key alternatives (hold menus) and the space bar
+# Layouts, hold menus and the space bar
 
-The built-in hold menus live in `crates/core/src/layouts.rs`. The first entry
-of a menu is selected when it opens and is the key's corner hint.
+Open **Layout** and choose a **Letter layout**. Your typing languages stay
+the same. Accents and shortcuts move with their letters, even when you
+split the keyboard. If you hide the number row, hold a top-row key for
+its digit.
+
+## Symbol shortcuts
+
+1. Open **Symbol shortcuts** in **Layout**.
+2. Under **Edit layer**, choose **Letter holds**. Tap Q, choose `=>` and
+   tap **Save**.
+3. Tap **Try keys**. Tap Q for the letter, then hold Q and lift for `=>`.
+   Drag to another entry before lifting to choose it instead. **Hide keys**
+   clears the test text.
+
+Use one to three ASCII punctuation marks, such as `->`, `::` or `&&`.
+On **Symbols** and **More symbols**, tap for the shortcut and hold for
+the original symbol. The other menu entries stay available.
+
+Tap a key and choose **Reset** to undo one change. **Reset all shortcuts**
+restores all three layers and keeps your letter layout.
+
+## Key feel
+
+Choose a vibration style or turn vibration off. The phone controls
+strength for **Phone default**. Hyvel's three styles have a strength
+slider. You can adjust release ticks, gesture feedback, key sounds and
+hold delay separately.
+
+Hold Backspace to delete letters at the speed you choose. Hyvel pauses
+at a word boundary before deleting whole words. **Switch to whole words**
+sets the earliest switch, measured from the start of the hold. The
+default is 2 seconds. Choose 1.5, 3 or 4 seconds, or **Never**. You can
+always slide left to select words and lift to delete them.
 
 ## Sources
 
-Every character family comes from one of two open sources, recorded here so a
-change can be checked against them:
+`crates/core/src/layouts.rs` defines the built-in menus. The corner hint
+shows the first entry, which Hyvel selects when the menu opens.
 
+- Hex Android's `KeyboardLetters.kt` at `6019293e` supplies the compact
+  QWERTZ, QWERTY with Ñ and AZERTY letter rows.
+- Colemak and Dvorak use LatinIME's `rowkeys_colemak*.xml`,
+  `rowkeys_dvorak*.xml` and `keys_dvorak_123.xml` at the revision below.
+  Dvorak follows the full US order with dedicated Q and Z keys.
+- [xkeyboard-config 2.49](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config/-/blob/xkeyboard-config-2.49/symbols/us)
+  lists the letter order in `us(dvorak)` and OJ Bucao's `us(workman)`.
+  Hyvel defines the key sizes, positions and split rows. See the
+  [xkeyboard-config licence](../licenses/xkeyboard-config.txt).
 - **AOSP LatinIME** (Apache-2.0),
   `platform/packages/inputmethods/LatinIME` at
   `127336e9f29d69607eab55982324b210279ae8c5`:
@@ -28,16 +68,17 @@ change can be checked against them:
   of the `?123` page's second row) and `KeyPads.kt` (the keypad's operators
   `+ - * / ( )` beside the digits).
 
-Two things are Hyvel's own: the shortcut actions follow the usual Ctrl+letter
-shortcuts (Ctrl+A select all, Z undo, Y redo, X cut, C copy, V paste), and the
-digits' menus start with the symbol Shift gives on a US QWERTY keyboard.
+Hyvel maps editing actions to their usual shortcuts. Hold A for Select
+all, Z for Undo, Y for Redo, X for Cut, C for Copy or V for Paste, then
+slide to the action. Each digit's menu starts with its shifted US QWERTY
+symbol.
 
-## Inventory (menu order)
+## Default QWERTY menus in selection order
 
 | Key | Entries |
 |---|---|
 | `1`…`0` (number row and keypad) | `1`: ! ¡ ¹ ½ ⅓ ¼ ⅛ · `2`: @ ² ⅔ · `3`: # № ³ ¾ ⅜ · `4`: $ ¢ £ € ¥ ₱ ⁴ · `5`: % ‰ ⅝ · `6`: ^ ↑ ↓ ← → · `7`: & ⅞ · `8`: * † ‡ ★ · `9`: ( < { [ · `0`: ) > } ] ⁿ ∅ |
-| `q w e r t y u i o p` | `%` · `\` · `|` é è ê ë ē · `=` · `[` · `]` Redo · `<` ú û ü ù ū · `>` í î ï ī ì · `{` ó ô ö ò œ ø ō õ · `}` å |
+| `q w e r t y u i o p` | `%` · `\` · `\|` é è ê ë ē · `=` · `[` · `]` Redo · `<` ú û ü ù ū · `>` í î ï ī ì · `{` ó ô ö ò œ ø ō õ · `}` å |
 | `a s d f g h j k l` | `@` Select all à á â ä æ ã å ā · `#` ß · `$` · `_` · `&` · `-` · `+` · `(` ö · `)` ä |
 | `z x c v b n m` | `*` Undo · `"` Cut · `'` Copy ç · `:` Paste · `;` · `!` ñ · `?` / |
 | `,` / `.` | Settings · … , ? ! # ) ( / ; ' @ : - " + % & (three rows of six) |
@@ -45,49 +86,46 @@ digits' menus start with the symbol Shift gives on a US QWERTY keyboard.
 | more symbols | `•` ♪ ♥ ♠ ♦ ♣ · `π` Π · `¶` § · `^` ↑ ↓ ← → · `°` ′ ″ · `=` ≠ ≈ ∞ · `<` ‹ ≤ « · `>` › ≥ » · `.` … |
 | keypad | `* / ( )` on one key; with the number row, a first row of `(` `)` `/` `:` |
 
-Enter has no hold menu. The emoji key opens the picker.
-Commands (Select all, Undo, Redo, Cut, Copy, Paste, Settings) show
-their icon in the menu. With Shift, text entries show and type their
-uppercase forms. With the number row hidden, the first entries of `q`–`p`
-are `1`–`0` (LatinIME's and hex's digit on the top row); the remaining
-entries keep the order shown above.
+Enter has no hold menu. The emoji key opens the picker. Commands appear
+as icons. Shift capitalises text entries. Hiding the number row replaces
+the first hold on each top-row letter with a digit. The remaining entries
+keep their order.
 
-The number row types digits; manual or held Shift types the symbol of its
-menu instead (US QWERTY), Caps Lock keeps digits, and Ctrl/Alt chords stay
-digit key events. Secondary-layer and keypad digit taps remain digits.
+Tap a number-row key for a digit. Tap or hold Shift first for the
+corresponding US QWERTY symbol. Caps Lock keeps digits. Ctrl and Alt
+send digit key events. Digits on the symbol pages and keypad stay digits.
 
-**Swedish.** Hyvel types Swedish on the English QWERTY layout. å ä ö are
-accents of `a`/`o` (LatinIME's English accents) and, nearer the right edge
-where LatinIME's Swedish layout has its own å ö ä keys, hold alternatives of
-`p` → `å`, `k` → `ö`, `l` → `ä` (Shift: `Å Ö Ä`). These are not exact ISO
-key positions. In the split layout the `'` key also offers `ä`.
+For Swedish on QWERTY, hold A for `å` or `ä` and O for `ö`. Near the right
+edge, hold P for `å`, K for `ö` or L for `ä`. These positions approximate
+LatinIME's Swedish layout. Shift gives `Å Ö Ä`. In split mode the
+apostrophe key also offers `ä`.
 
-**Arrangement** (`layout::popup_geometry`, written from LatinIME's
-`MoreKeysKeyboard` behaviour): at most five columns, balanced across rows
-(the period: six); the first entry directly over the key, the rest of each
-row alternating right, left, right… outward, skipping a side without room
-(so edge keys fill inwards); rows stack upward; a partial top row whose
-parity differs sits half a cell left. The selection follows the drawn cells.
-The settings app's static preview lists entries in menu order, not in this
-placement.
+`layout::popup_geometry` follows LatinIME's `MoreKeysKeyboard`.
+Menus have up to five columns, or six for the period. The first entry
+sits above the key. Each row fills outwards, alternating right and left
+where space allows. Rows stack upwards. A partial top row shifts half a
+cell left if its odd or even column count differs from the row below.
+Hit testing uses the same cells.
 
 ## Space bar
 
-`hold = "cursor"`: dragging sideways on space moves the cursor, one
-character per 10 dp from the press (starting after 12 dp), in either
-direction within the same gesture; releasing types nothing. A tap — or a
-hold without dragging — types one space. A drag first settles the word being
-typed; the editor moves by its own characters. Navigation keys stay
-available through the toolbar's text-editing tool and the space key's
-accessibility action ("Text editing"). Space no longer opens the navigation
-layer when held.
+Tap or hold the space bar without moving to type a space. To move the
+cursor, hold and drag sideways. You can reverse direction without
+lifting. A drag finishes the current word and sends arrow keys to the
+editor. Lifting after a drag inserts nothing.
 
-After relocating a collapsed cursor, tap Shift once and then tap Space to
-select the word at that cursor. The one-shot Shift is consumed. Held Shift,
-double-tap lock, Control/Alt chords and ordinary typing still use normal
-Space. Typing/insertion and opening a field reset eligibility; arrow/word
-movement and space dragging can arm it once the editor reports the new
-cursor. Selection needs readable surrounding text: unavailable context or
-no word shows a short notice without inserting a space or guessing a range.
-App-driven cursor moves can also appear as relocation; Android does not
-identify the gesture source in selection callbacks.
+The first cursor step requires both 180 ms of contact and 17 dp of
+sideways movement. At the default speed, each additional 12.6 dp moves
+one more character. **Space bar cursor speed** in **Key feel** changes
+the distance between steps. It leaves the initial thresholds alone.
+
+After moving the cursor into a word, tap Shift once and then Space to
+select it. This works after a drag or an arrow or word move once the
+editor reports the new cursor position. Android also reports moves made
+by the app without identifying their source. Typing or opening another
+field resets the shortcut. Holding or locking Shift still types a space.
+Ctrl and Alt keep their usual shortcuts.
+
+If Hyvel cannot read the word, it shows a notice and leaves the text
+alone. You can reach the navigation keys through **Text editing** in
+the toolbar or the space bar's accessibility actions.

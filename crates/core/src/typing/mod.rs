@@ -69,38 +69,62 @@ pub const NOT_A_COORDINATE: i32 = -1;
 /// predictor's `weights::LANG_BIAS`.
 const AUTO_BIAS_BITS: f64 = 2.0;
 
-/// The weight of each language for `mode`: fixed in English or Swedish
-/// mode (the other language takes no part), and in automatic mode from
-/// `sv_bias` (−1 English … +1 Swedish): the disfavoured language loses up
-/// to two bits.
-pub fn weights_for(mode: LangMode, sv_bias: f32) -> Vec<(&'static str, f64)> {
+/// Only selected languages participate. Evidence costs the less likely
+/// language up to two bits, without suppressing a change of language.
+pub fn weights_for(mode: LangMode, second_bias: f32) -> Vec<(&'static str, f64)> {
     match mode {
-        LangMode::En => vec![("en", 1.0), ("sv", 0.0)],
-        LangMode::Sv => vec![("en", 0.0), ("sv", 1.0)],
-        LangMode::Auto => {
-            let b = f64::from(sv_bias.clamp(-1.0, 1.0));
+        LangMode::Single(code) => vec![(code, 1.0)],
+        LangMode::Auto(first, second) => {
+            let b = f64::from(second_bias.clamp(-1.0, 1.0));
             let k = AUTO_BIAS_BITS * std::f64::consts::LN_2;
             vec![
-                ("en", (-k * b.max(0.0)).exp()),
-                ("sv", (-k * (-b).max(0.0)).exp()),
+                (first, (-k * b.max(0.0)).exp()),
+                (second, (-k * (-b).max(0.0)).exp()),
             ]
         }
     }
 }
 
-/// The languages Hyvel ships, in load order. English is required; a
-/// language whose model isn't in the directory yet is left out.
-pub const LANGUAGES: [&str; 2] = ["en", "sv"];
+pub const LANGUAGES: [&str; 8] = ["en", "sv", "de", "es", "fr", "it", "nb", "pt"];
 
-/// Loads every shipped language found in `dir` (the verified copy of
-/// `assets/typing`). English must load; another language is skipped when
-/// its model file is absent and is an error when present but unreadable.
+pub fn language(code: &str) -> Option<&'static str> {
+    LANGUAGES.into_iter().find(|&c| c == code)
+}
+
+pub fn title(code: &str) -> &'static str {
+    match code {
+        "en" => "English",
+        "sv" => "Svenska",
+        "de" => "Deutsch",
+        "es" => "Español",
+        "fr" => "Français",
+        "it" => "Italiano",
+        "nb" => "Norsk",
+        "pt" => "Português",
+        _ => "Automatic",
+    }
+}
+
+/// The original pair used by the bilingual benchmark and offline tools.
 pub fn load_dir(dir: &std::path::Path) -> Result<Languages, String> {
+    load_selected(
+        dir,
+        [
+            "en",
+            if dir.join("sv.hextm").exists() {
+                "sv"
+            } else {
+                ""
+            },
+        ],
+    )
+}
+
+/// Android only keeps the user's selected models resident.
+pub fn load_selected(dir: &std::path::Path, codes: [&str; 2]) -> Result<Languages, String> {
     let mut models = Vec::new();
-    for lang in LANGUAGES {
-        if lang != "en" && !dir.join(format!("{lang}.hextm")).is_file() {
-            continue;
-        }
+    for code in codes.into_iter().filter(|c| !c.is_empty()) {
+        let lang = language(code).ok_or("Unknown typing language")?;
         let files = ModelFiles::read_dir(dir, lang)?;
         models.push(Arc::new(TypingModel::new(lang, files)?));
     }
@@ -138,13 +162,13 @@ impl Languages {
         l
     }
 
-    /// Sets the weight of each named language; languages not named keep
-    /// theirs. Weights need not sum to one; only their ratios count.
+    /// Zero unselected languages, including models pending replacement.
     pub fn weigh(&mut self, weights: &[(&str, f64)]) {
         for l in &mut self.list {
-            if let Some((_, w)) = weights.iter().find(|(name, _)| *name == l.model.language()) {
-                l.weight = w.max(0.0);
-            }
+            l.weight = weights
+                .iter()
+                .find(|(name, _)| *name == l.model.language())
+                .map_or(0.0, |(_, w)| w.max(0.0));
         }
         self.update_penalties();
     }

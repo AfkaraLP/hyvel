@@ -17,10 +17,20 @@ import java.util.function.UnaryOperator;
  */
 final class ConfigStore {
     private final File file, old, oldGood;
+    private String defaults = "{}";
     private final UnaryOperator<String> carryOver;
 
     ConfigStore(Context context) {
         this(context.getFilesDir(), old -> NativeCore.read("settings_carry_over", "old", old));
+        // A fresh install follows the phone. Stored bilingual settings keep their old pair.
+        String code = java.util.Locale.getDefault().getLanguage();
+        if (code.equals("no")) code = "nb";
+        String speech = switch (code) {
+            case "en", "sv", "fr", "it", "de", "pt", "es" -> code;
+            case "nb" -> "no";
+            default -> "auto";
+        };
+        defaults = "{\"voice\":{\"engine\":\"tiny\",\"languages\":\"" + speech + "\"},\"primary\":\"" + code + "\",\"secondary\":\"en\"}";
     }
 
     ConfigStore(File dir, UnaryOperator<String> carryOver) {
@@ -45,7 +55,7 @@ final class ConfigStore {
             }
         }
         String s = readText(file);
-        return s == null ? "{}" : s;
+        return s == null ? defaults : s;
     }
 
     /** Replace the stored settings atomically; null, or why they were not stored. */

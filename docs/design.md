@@ -1,11 +1,11 @@
 # Design
 
-Hyvel is an English and Swedish keyboard for Android phones and foldables.
+Hyvel is a multilingual keyboard for Android phones and foldables.
 Keep the typing path small enough to understand and measure.
 
 ## Typing
 
-- Decode taps and swipes with both languages active. Preserve the user's words
+- Use the selected languages for taps and swipes. Preserve the user's words
   across upgrades. Check changes with the [typing gate](typing-gate.md).
 - Keep Shift, Backspace, space and Enter in the same frame across layers.
   Draw and hit-test the same rectangles. A hold menu must fit without moving
@@ -20,7 +20,7 @@ Keep the typing path small enough to understand and measure.
 
 Build the selected settings section on demand. On wide screens, keep the
 overview beside it. Request no personalized learning in the test field.
-Keep [clipboard history](clipboard.md), [cloud dictation](dictation.md)
+Keep [clipboard history](clipboard.md), [dictation](dictation.md)
 and [typing logs](personal-dataset.md) opt-in. The log export must make
 sense to someone with only the exported file.
 

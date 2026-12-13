@@ -17,21 +17,17 @@ use personal::Personal;
 
 pub const DEV_VOCAB: &str = include_str!("../../data/dev-vocab.txt");
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LangMode {
-    Auto,
-    En,
-    Sv,
+    Auto(&'static str, &'static str),
+    Single(&'static str),
 }
 
 impl LangMode {
-    /// The setting's spelling: `auto`, `en` or `sv`.
     pub fn name(self) -> &'static str {
         match self {
-            LangMode::Auto => "auto",
-            LangMode::En => "en",
-            LangMode::Sv => "sv",
+            Self::Auto(..) => "auto",
+            Self::Single(code) => code,
         }
     }
 }
@@ -151,7 +147,7 @@ impl Predictor {
                 grid: c.grid.as_deref(),
                 personal: c.personal.clone(),
                 mode: q.mode,
-                sv_bias: q.sv_bias,
+                second_bias: q.second_bias,
                 correct: q.allow_autocorrect,
                 rejected: &q.rejected,
                 previous: c.previous.as_deref(),

@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Hyvel (dev)</string>
     <string name="settings_title">Hyvel settings</string>
-    <string name="subtype_en_sv">English / Swedish (QWERTY)</string>
+    <string name="subtype_multilingual">Multilingual</string>
     <string name="keyboard_description">Hyvel keyboard</string>
     <string name="vocab_operation_pending">Operation in progress…</string>
     <string name="vocab_preview_cancelled">Preview cancelled; vocabulary unchanged.</string>

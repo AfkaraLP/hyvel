@@ -1,12 +1,13 @@
 # Reproducible setup
 
-The supported build host is **Linux x86-64**. Native staging selects that NDK host
-toolchain; macOS/Windows builds are not claimed supported by the lockfile.
+Build on Linux x86-64. The Android NDK toolchain and Mise lockfile target
+that host.
 
 ## Bootstrap
 
-Use **Mise 2026.10.3**, the same release pinned in Actions. Install it using
-[Mise's installation guide](https://mise.jdx.dev/getting-started.html), then:
+Install [Mise 2026.10.3](https://mise.jdx.dev/getting-started.html), the
+version GitHub Actions uses. If you have an Android SDK, set `ANDROID_HOME`
+to its directory before setup.
 
 ```sh
 git clone https://github.com/notes-supply/hyvel.git
@@ -16,20 +17,25 @@ mise run setup
 mise run setup:android
 ```
 
-`setup` installs the root pinned Python/Rust tools, explicitly applies host
-packages via Mise bootstrap, and fetches the locked Cargo graphs. Host packages
-use the distribution's package database and may require sudo. Mise accepts an
-already installed package instead of upgrading the workstation on every invocation.
+`mise run setup` installs the pinned Python and Rust tools, installs
+missing system packages and fetches the locked Cargo dependencies.
+Your package manager may require sudo.
 
-Task-specific tools (JDK, SDK command-line tools, workflow checkers and benchmark
-runner) are installed lazily from `mise.lock` when their task is first used.
-`setup:android` accepts Google's SDK licences and installs exact platform/build-tools
-and NDK package identifiers. `ANDROID_HOME` can point at an existing SDK.
+Mise installs the JDK, SDK command-line tools, workflow checkers and
+benchmark runner from `mise.lock` when a task first needs them.
+`mise run setup:android` accepts Google's SDK licences and installs the
+pinned platform, build tools, NDK and CMake 3.22.1.
 
-Rust's single version authority is `rust-toolchain.toml`, discovered by Mise.
-Gradle's version authority is its wrapper; AGP is pinned in `android/build.gradle`.
-The committed Mise lock covers the supported platform, including task tools.
-Project-scoped locking does not lock or modify unrelated user-global tools.
+Mise reads the Rust version in `rust-toolchain.toml`. The Gradle wrapper
+pins Gradle and `android/build.gradle` pins the Android Gradle plugin.
+The project lockfile leaves your global Mise tools unchanged.
+
+The first APK build needs `curl`, `patch` and network access.
+`scripts/build-speech.sh` uses [Hex's CMake project](../third_party/hex/README.md)
+to build the speech libraries for arm64 and x86-64. It downloads Whisper
+Tiny from Hugging Face. The build checks the SHA-256 digests of the native
+archives and the model. Run `mise run speech` to prepare just the libraries
+and model. JVM tests need neither CMake nor speech models.
 
 ## Choose the check
 

@@ -9,7 +9,7 @@ use crate::text::Utf16;
 
 /// Bumped whenever the effect or snapshot JSON shape changes; the adapter
 /// refuses to start against a mismatched native library.
-pub const PROTOCOL_VERSION: u32 = 30;
+pub const PROTOCOL_VERSION: u32 = 31;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CandidateItem {
@@ -180,13 +180,12 @@ pub enum Effect {
     Redraw {
         layout: bool,
     },
-    /// `strength`: the vibration setting in percent (0 is off). `phone`:
-    /// the phone's own keyboard vibration (Settings › Vibration style)
-    /// rather than Hyvel's click.
+    /// `strength`: the vibration setting in percent (0 is off). `style` selects
+    /// the phone's feedback or one of Hyvel's press effects.
     Haptic {
         kind: HapticKind,
         strength: u32,
-        phone: bool,
+        style: crate::config::Vibration,
         /// Also play the key click (it follows the phone's touch sounds).
         sound: bool,
     },
@@ -419,7 +418,7 @@ impl Effect {
             Effect::Haptic {
                 kind: HapticKind::Press,
                 strength: 25,
-                phone: false,
+                style: crate::config::Vibration::Hyvel,
                 sound: true,
             },
             Effect::Candidates {

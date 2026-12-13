@@ -22,17 +22,17 @@ final class LocalKeyboard implements KeyboardView.Host, EffectDispatcher.Target,
     private int dispatchDepth;
     private boolean edited, reset, done, draining, paused;
 
-    LocalKeyboard(Context context, Theme theme, String effectiveToml,
+    LocalKeyboard(Context context, Theme theme, String settingsJson,
             boolean liftToType, Listener listener) {
-        this(context, theme, effectiveToml, liftToType, listener, LocalInput.MAX_QUERY_UNITS, false);
+        this(context, theme, settingsJson, liftToType, listener, LocalInput.MAX_QUERY_UNITS, false);
     }
-    LocalKeyboard(Context context, Theme theme, String effectiveToml,
+    LocalKeyboard(Context context, Theme theme, String settingsJson,
             boolean liftToType, Listener listener, int maxUnits, boolean multiline) {
         this.listener = listener;
         tactile = new Haptics(context);
         this.liftToType = liftToType;
         input = new LocalInput(this, maxUnits, multiline);
-        handle = NativeCore.create(effectiveToml);
+        handle = NativeCore.create(settingsJson);
         view = new KeyboardView(context, this, theme);
         restart();
     }
@@ -176,8 +176,8 @@ final class LocalKeyboard implements KeyboardView.Host, EffectDispatcher.Target,
 
     @Override public void cancelTimer(long token) { timers.cancel(token); }
 
-    @Override public void haptic(String kind, int strength, boolean phone, boolean sound) {
-        if (handle != 0 && !paused) tactile.play(view, kind, strength, phone, sound);
+    @Override public void haptic(String kind, int strength, String style, boolean sound) {
+        if (handle != 0 && !paused) tactile.play(view, kind, strength, style, sound);
     }
 
     @Override public void sessionReset() { reset = true; }

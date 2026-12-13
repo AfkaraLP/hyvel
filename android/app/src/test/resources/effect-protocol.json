@@ -1,5 +1,5 @@
 {
-  "protocol": 30,
+  "protocol": 31,
   "samples": [
     {"op":"commit_text","text":"hé"},
     {"op":"set_composing","text":"h"},
@@ -15,7 +15,7 @@
     {"op":"schedule_timer","token":1,"delay_ms":220},
     {"op":"cancel_timer","token":1},
     {"op":"redraw","layout":false},
-    {"op":"haptic","kind":"press","strength":25,"phone":false,"sound":true},
+    {"op":"haptic","kind":"press","strength":25,"style":"hyvel","sound":true},
     {"op":"candidates","items":[{"text":"the","kind":"correction"}],"autocorrect":0,"strip":3},
     {"op":"suggest","request":7},
     {"op":"swipe","request":8},

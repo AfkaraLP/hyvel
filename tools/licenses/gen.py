@@ -86,47 +86,50 @@ Hold-menu characters (in libkeyboardcore.so)
   (MIT, below). Changes: re-entered as Hyvel's own layout data; no LatinIME
   source code is included.
 
-English typing model (assets/typing/en.hextm, en.valid, en.capitals,
-en.spellings) and suggestion filter (assets/typing/never-suggest.tsv)
-  Copied unchanged from Hex (https://github.com/anomalyco/hex, revision
-  b174c41f, android/app/src/main/assets/typing), by Christopher Langton and
-  the Hex contributors, MIT licence (below). Hex's data credits for these
-  files:
-  - Word and word-pair counts: Google Books Ngram Viewer, version 3
-    (2020-02-17), by Google and the Google Books Ngram contributors,
-    https://storage.googleapis.com/books/ngrams/books/datasetsv3.html,
-    Creative Commons Attribution 3.0 Unported
-    (https://creativecommons.org/licenses/by/3.0/). Changes (by Hex):
-    lowercased and summed word and word-pair counts for 1980–2019, filtered
-    spellings, selected informative pairs, quantized probabilities into
-    HXTM v3. The capitalization list (en.capitals) comes from the same
-    word counts.
-  - Spellings and the validity list (en.valid): SCOWL 2020.12.07, sizes
-    through 70, by Kevin Atkinson and contributors, https://wordlist.aspell.net/
-    (notice below).
-  - Words newer than the books and their spellings (en.hextm, en.spellings):
-    the Leipzig Corpora Collection's English news corpora eng_news_2023_1M,
-    eng_news_2024_1M and eng_news_2025_1M, Leipzig University and the Saxon
-    Academy of Sciences and Humanities in Leipzig: D. Goldhahn, T. Eckart
-    and U. Quasthoff, Building Large Monolingual Dictionaries at the Leipzig
-    Corpora Collection: From 100 to 200 Languages, LREC 2012,
-    https://wortschatz-leipzig.de/en/download, Creative Commons Attribution
-    4.0 International (https://creativecommons.org/licenses/by/4.0/).
-    Changes (by Hex): counted each word, the sites using it and its
-    spellings, and kept the words the books and SCOWL lack that at least
-    100 sites use.
-  - never-suggest.tsv: List of Dirty, Naughty, Obscene, and Otherwise Bad
-    Words (LDNOOBW), © 2012–2020 Shutterstock, Inc., and contributors,
-    https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/tree/5faf2ba42d7b1c0977169ec3611df25a3c08eb13,
-    Creative Commons Attribution 4.0 International
-    (https://creativecommons.org/licenses/by/4.0/). Changes (by Hex):
-    lowercased and classified the entries, omitted ordinary, medical and
-    search-only terms, and added common slurs, inflections and spelling
-    variants.
+Layouts and symbol shortcuts
+  The Colemak and Dvorak rows use AOSP LatinIME at 127336e9 (Apache 2.0).
+  The QWERTZ, AZERTY and Spanish arrangements use Hex's KeyboardLetters.kt
+  at 6019293e (MIT). Workman by OJ Bucao uses the US Workman alphabet order
+  in xkeyboard-config 2.49 (symbols/us, X.Org, https://www.freedesktop.org/wiki/Software/XKeyboardConfig/).
+  Hyvel arranges the letters inside its own compact and split frames.
+
+{read("xkeyboard-config.txt")}
+
+Local speech and typing models
+  From Hex (https://github.com/anomalyco/hex), MIT, by Christopher Langton and
+  contributors. Android speech engines, word lists for sentence and clause
+  starts, and typing packs de, es, fr, it, nb and pt from 6019293e. English
+  and the suggestion filter from b174c41f. Typing files are unchanged.
+  Hyvel ships Whisper Tiny. Small and Parakeet are optional downloads.
+  Model data credits, sources and licences from Hex follow.
 
 {read("hex/LICENSE.txt")}
 
+{read("hex/model-credits.txt")}
+
 {read("hex/scowl.txt")}
+
+{read("hex/whisper-model.txt")}
+
+{read("hex/whisper.cpp.txt")}
+
+{read("hex/parakeet-model.txt")}
+
+{read("hex/transcribe.cpp.txt")}
+
+{read("hex/libcxx.txt")}
+
+{read("hex/google-books-cc-by-3.0.txt")}
+
+{read("hex/cc-by-4.0.txt")}
+
+{read("hex/cc0-1.0.txt")}
+
+{read("hex/rla-LICENSE.md")}
+
+{read("hex/rla-README_hunspell_es.txt")}
+
+{read("hex/mpl-1.1.txt")}
 
 Inter typeface (res/font/inter.ttf, the keys' and the suggestion strip's labels)
   Inter 4.1 variable (InterVariable.ttf, https://github.com/rsms/inter/tree/v4.1),
@@ -292,6 +295,10 @@ app shows under Settings › About. `tools/licenses/gen.py --check` (part of
 
 | Asset | Source | Licence |
 |---|---|---|
+| Additional letter layouts | AOSP LatinIME at 127336e9, Hex at 6019293e and OJ Bucao’s Workman order from [xkeyboard-config 2.49](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config) | Apache-2.0, MIT and [X.Org notices](licenses/xkeyboard-config.txt) |
+| On-device dictation | [Hex Android JNI](third_party/hex/README.md) at 6019293e, whisper.cpp at d1be6fde, transcribe.cpp at 60bed89d, libc++ | MIT and Apache-2.0 with LLVM exceptions, [notices](licenses/hex) |
+| Speech weights | Whisper Tiny (included) and Small (optional) Q5_1 by OpenAI and Gerganov. Optional NVIDIA Parakeet TDT-CTC 110M Q8_0 | [MIT](licenses/hex/whisper-model.txt), [CC BY 4.0](licenses/hex/parakeet-model.txt) |
+| German, Spanish, French, Italian, Norwegian Bokmål and Portuguese packs and common starter words | [Hex at 6019293e](https://github.com/anomalyco/hex/tree/6019293ef704560bc7084c242cd75e63eba5f10b/android/app/src/main/assets/typing). [Data sources and changes](licenses/hex/model-credits.txt) | MIT, CC BY 3.0, CC BY 4.0, CC0. Spanish spellings filtered with [RLA-ES](licenses/hex/rla-LICENSE.md) under [MPL 1.1](licenses/hex/mpl-1.1.txt) |
 | English typing model and sidecars: `assets/typing/en.hextm`, `en.valid`, `en.capitals`, `en.spellings` | Copied unchanged from hex at `b174c41f` (SHA-256 in `assets/typing/SHA256SUMS`). hex's data: Google Books Ngram v3 counts 1980–2019; SCOWL 2020.12.07 (sizes through 70); Leipzig Corpora Collection English news 2023–2025 | hex: MIT. Ngram: CC BY 3.0. SCOWL: permissive notice ([`licenses/hex/scowl.txt`](licenses/hex/scowl.txt)). Leipzig: CC BY 4.0 |
 | Suggestion filter `assets/typing/never-suggest.tsv` | hex at `b174c41f`, curated by hex from LDNOOBW `5faf2ba4` | hex: MIT; LDNOOBW: CC BY 4.0 |
 | Swedish typing model `assets/typing/sv.hextm`, validity list `sv.valid` | Built by `tools/dictgen` from Språkbanken Text corpus word statistics (GP2013, Bloggmix 2017, Familjeliv allmänna nöje, Flashback dator) and Familjeliv word pairs ([doi:10.23695/v7a6-xe77](https://doi.org/10.23695/v7a6-xe77)) | CC BY 4.0 |
@@ -299,8 +306,7 @@ app shows under Settings › About. `tools/licenses/gen.py --check` (part of
 | Inter 4.1 variable typeface `res/font/inter.ttf` | [rsms/inter](https://github.com/rsms/inter) `v4.1`, unmodified | SIL OFL 1.1 ([`licenses/inter/OFL.txt`](licenses/inter/OFL.txt)) |
 | Developer vocabulary `crates/core/data/dev-vocab.txt`, dictation cleanup prompt `crates/core/data/cleanup-prompt.txt`, `assets/vocabulary-format.txt`, icons and drawables | Written for Hyvel | MIT (Hyvel) |
 
-hex also ships a Spanish spelling filter under MPL 1.1 (RLA-ES); Hyvel ships
-only hex's English data, so no MPL-licensed data is included.
+Hex used [unmodified RLA-ES source dictionaries](https://github.com/LibreOffice/dictionaries/tree/762abe74008b94b2ff06db6f4024b59a8254c467/es) to filter Spanish spellings. Hyvel ships the resulting model and lists.
 
 ### Rust crates linked into `libkeyboardcore.so`
 

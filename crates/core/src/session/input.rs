@@ -40,7 +40,6 @@ const RELEASE_TICK_MS: u64 = 200;
 // every 36 dp; a press that moved 32 dp left types no delete; held within
 // 8 dp it repeats characters. Give the thumb time to lift after the
 // last letter, even with a short hold delay or a fast character rate.
-const DELETE_WORD_HOLD_MS: u64 = 1500;
 const DELETE_WORD_PAUSE_MS: u32 = 750;
 const DELETE_WORD_MIN_MS: u32 = 400;
 const DELETE_START_DP: f32 = 53.0;
@@ -976,10 +975,10 @@ impl Session {
             self.ds_cause(p.id, &Action::Backspace, Via::Repeat);
             self.perform(&Action::Backspace, now_ms, fx);
             self.dataset.end_cause();
-            by_word = letter && self.at_word_boundary();
+            by_word = self.cfg.word_delete_ms != 0 && letter && self.at_word_boundary();
             delay = if by_word {
                 let elapsed = now_ms.saturating_sub(p.down_ms);
-                let remaining = DELETE_WORD_HOLD_MS.saturating_sub(elapsed) as u32;
+                let remaining = u64::from(self.cfg.word_delete_ms).saturating_sub(elapsed) as u32;
                 word_ms.max(DELETE_WORD_PAUSE_MS).max(remaining)
             } else {
                 char_ms
@@ -1051,7 +1050,8 @@ impl Session {
             return None;
         }
         let steps = if reach {
-            ((dx.abs() - SCRUB_START_DP * d) / (SCRUB_STEP_DP * d)) as i32 + 1
+            let step = SCRUB_STEP_DP * d * 100.0 / self.cfg.cursor_speed as f32;
+            ((dx.abs() - SCRUB_START_DP * d) / step) as i32 + 1
         } else {
             0
         };

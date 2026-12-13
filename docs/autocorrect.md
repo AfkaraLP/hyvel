@@ -1,10 +1,10 @@
-# Auto-correct: when a typed word is replaced
+# When Hyvel corrects a word
 
-Typing goes through the typing core (`crates/core/src/typing`), a bilingual
-Rust port of [hex](https://github.com/anomalyco/hex)'s keyboard (MIT). The
-session stays the owner of the editor, composing, the strip, undo, the
-dataset recorder and swipe; the core reads one word at a time on the
-suggestion worker and says what a space would put in.
+The Rust typing engine in `crates/core/src/typing` builds on
+[Hex's keyboard](https://github.com/anomalyco/hex) under the MIT licence.
+The suggestion worker scores one word at a time. The session decides
+whether to apply the correction. It handles the editor, composing text,
+suggestion strip, undo, typing log and swipes.
 
 ## Where a correction applies (`session/editing.rs`)
 
@@ -37,16 +37,17 @@ certain: it reads as itself only, and the rest of the word is still read
 (hex reads such a word as typed, which left every Swedish word with a held
 letter uncorrected). A word with no tap at all is read as typed.
 
-- **Taps and language model.** Each tap is a Gaussian around the key
-  centres (spread from the key pitch); a beam search over each model's word
-  list allows one edit, a missed space and an accent from its base key
-  (å ä ö é from a, o, e: putting one back takes the 2-nat margin, as hex's
-  accents do; hex's fold left out å's ring).
-  Space replaces the word when the best reading beats what was typed by
-  its margin: 6.5 nats over a known word (hex: 7; see Parameters), 2 over
-  a spelling nobody knows. English and Swedish are read at once; each language pays
-  `ln(max weight / weight)` nats from the session's language evidence
-  (`typing::weights_for`: the mode, then `sv_bias` in automatic mode).
+- **Taps and language models.** The decoder models each tap as a Gaussian
+  around a key centre. The distance between keys sets the spread. A beam
+  search through each active word list allows one edit, a missed space
+  and an accent on a base letter. Reading `a` as `å` adds 1 nat to the
+  tap cost, the same as reading `a` as `ä`.
+  On Space, the best candidate normally has to beat a known spelling by
+  6.5 nats. Hex uses 7. The margin is 2 nats for an unknown spelling,
+  a change of accent alone or a single-word fix to a listed rare word.
+  In automatic mode, `typing::weights_for` uses `second_bias` to weight
+  both languages. The decoder adds `ln(max weight / weight)` nats to
+  each language's cost. In single-language mode it checks one model.
 - **Missed spaces.** Two words run together split at the letter that read
   as a space (no tap: `helloworld`; a bottom-row tap: `ofbthe`), and three
   to six words spelled as typed (`seeyoutomorrow`). A tap on the bottom
@@ -178,7 +179,7 @@ private (incognito, private mode), address, raw and number fields.
   spelling straight to Android's personal dictionary on that pick.
 - **Corrections undone twice.** With **Learn new words** on, two undos
   stop that exact replacement across fields. Hyvel shares this history
-  across English and Swedish. Hex Android keeps it per language. The strip
+  across the selected languages. Hex Android keeps it per language. The strip
   can still offer the correction. A two-word correction counts as its own
   replacement and can be undone and blocked the same way.
 - **Kept.** `noBackupFilesDir/typing-learning`, about 23 KB: per-key sums

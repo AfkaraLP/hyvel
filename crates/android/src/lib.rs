@@ -777,6 +777,10 @@ enum Query {
     Settings {
         settings: String,
     },
+    CustomKeys {
+        settings: String,
+        layer: String,
+    },
     /// Text: the settings a person chose in the old configuration file
     /// (once, on the first start after the upgrade).
     SettingsCarryOver {
@@ -812,6 +816,8 @@ enum Query {
     /// Worker: load the typing models in `dir` and publish them.
     LoadTyping {
         dir: String,
+        primary: String,
+        secondary: String,
     },
     /// Worker: what typing taught (adaptive touch, undone corrections),
     /// read from and kept in `dir`, the app's no-backup storage.
@@ -880,6 +886,10 @@ impl Query {
             CleanLink { text, shared } => hyvel_core::links::parse(&text, shared)
                 .map_or_else(|| json!({}), |link| json!(link)),
             Settings { settings } => ok_json("settings", parsed(&settings).map(|c| c.to_json())),
+            CustomKeys { settings, layer } => ok_json(
+                "rows",
+                parsed(&settings).map(|c| hyvel_core::layouts::editable(&c, &layer)),
+            ),
             SettingsCarryOver { old } => return Config::carry_over(&old).to_json(),
             VoiceConsent { settings, accepted } => ok_json(
                 "settings",
@@ -922,9 +932,14 @@ impl Query {
                 vocab::learning().open(std::path::Path::new(&dir));
                 json!({"ok": true})
             }
-            LoadTyping { dir } => {
-                ok_json("languages", vocab::load_typing(std::path::Path::new(&dir)))
-            }
+            LoadTyping {
+                dir,
+                primary,
+                secondary,
+            } => ok_json(
+                "languages",
+                vocab::load_typing(std::path::Path::new(&dir), [&primary, &secondary]),
+            ),
             LoadStoredVocab { vocab } => match vocab::finish_startup_load(vocab.as_deref()) {
                 Ok(None) => json!({"ok": true, "merged": 0, "superseded": true}),
                 merged => ok_json("merged", merged.map(Option::unwrap_or_default)),
@@ -1560,7 +1575,7 @@ mod tests {
         LOADED.get_or_init(|| {
             let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../android/app/src/main/assets/typing");
-            vocab::load_typing(&dir).unwrap();
+            vocab::load_typing(&dir, ["en", "sv"]).unwrap();
         });
         let h = create_session(Config::default_config());
         attach(h);

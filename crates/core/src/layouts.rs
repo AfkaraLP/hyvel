@@ -385,14 +385,137 @@ fn split(layers: &mut [(&'static str, Rows)]) {
     ];
 }
 
-/// The layers to type on: the split arrangement or the compact one, with
-/// the number row or without. Without it, the letters' top row holds its
-/// digits first and the symbols page shows them in place of its first row.
-pub fn layers(number_row: bool, split_halves: bool) -> Vec<Layer> {
+pub const ARRANGEMENTS: [&str; 7] = [
+    "qwerty", "qwertz", "azerty", "spanish", "colemak", "workman", "dvorak",
+];
+
+/// Move whole keys, including editing actions and accents. Keep the compact
+/// and split frames intact. Sources for the rows are in key-alternatives.md.
+fn arrange(rows: &mut Rows, name: &str, split: bool) {
+    let order = match name {
+        "qwertz" => ["qwertzuiop", "asdfghjkl", "yxcvbnm"],
+        "azerty" => ["azertyuiop", "qsdfghjklm", "wxcvbn'"],
+        "spanish" => ["qwertyuiop", "asdfghjklñ", "zxcvbnm"],
+        "colemak" => ["qwfpgjluy;", "arstdhneio", "zxcvbkm"],
+        "workman" => ["qdrwbjfup;", "ashtgyneoi", "zxmcvkl"],
+        "dvorak" => ["',.pyfgcrl", "aoeuidhtns", "qjkxbmwvz"],
+        _ => return,
+    };
+    let stock = rows.clone();
+    let key = |c: char| match c {
+        ';' => k("; :"),
+        '\'' => k("' \" ’"),
+        ',' => k(", <"),
+        '.' => k(". >"),
+        'ñ' => k("ñ n"),
+        _ => stock
+            .iter()
+            .flatten()
+            .find(|k| matches!(&k.tap, Action::Text(s) if s.starts_with(c)))
+            .cloned()
+            .unwrap_or_else(|| k(&c.to_string())),
+    };
+    rows[0] = order[0].chars().map(key).collect();
+    rows[1] = order[1].chars().map(key).collect();
+    if split && rows[1].len() == 9 {
+        rows[1].push(stock[1][9].clone());
+    }
+    let mut bottom: Vec<_> = order[2].chars().map(key).collect();
+    if split {
+        bottom.insert(5, bottom[4].clone());
+    }
+    if !split && bottom.len() == 9 {
+        // Dvorak keeps Q and Z as taps. Preserve the width of Shift and Backspace.
+        for key in &mut bottom {
+            key.width = 7.0 / 9.0;
+        }
+    }
+    let end = if split && bottom.len() == 8 {
+        9
+    } else {
+        rows[2].len() - 1
+    };
+    rows[2].splice(1..end, bottom);
+}
+
+/// Only punctuation sequences can become shortcuts. Text never names an
+/// action, and a field can't save prose or an arbitrary macro here.
+pub fn valid_shortcut(key: &str, text: &str) -> bool {
+    let Some((layer, original)) = key.split_once(':') else {
+        return false;
+    };
+    let mut chars = original.chars();
+    let Some(c) = chars.next() else {
+        return false;
+    };
+    chars.next().is_none()
+        && match layer {
+            "base" => c.is_ascii_lowercase() || c == 'ñ',
+            "sym" | "sym2" => c.is_ascii_punctuation() || "•√π÷×¶∆£¢€¥°©®™℅".contains(c),
+            _ => false,
+        }
+        && (1..=3).contains(&text.len())
+        && text.bytes().all(|c| c.is_ascii_punctuation())
+}
+
+fn shortcut_id(layer: &str, key: &ResolvedKey) -> Option<String> {
+    let Action::Text(text) = &key.tap else {
+        return None;
+    };
+    let id = format!("{layer}:{text}");
+    valid_shortcut(&id, "!").then_some(id)
+}
+
+/// Return the same compact rows the keyboard resolves, without user edits.
+/// The editor shows the original key alongside each assignment.
+pub fn editable(cfg: &crate::config::Config, layer: &str) -> Vec<Vec<(String, String)>> {
+    let mut defaults = cfg.clone();
+    defaults.shortcuts.clear();
+    let Some(page) = configured(&defaults, false)
+        .into_iter()
+        .find(|l| l.id == layer)
+    else {
+        return vec![];
+    };
+    page.rows
+        .iter()
+        .take(page.rows.len() - 1)
+        .filter_map(|row| {
+            let keys: Vec<_> = row
+                .iter()
+                .filter_map(|key| {
+                    let id = shortcut_id(layer, key)?;
+                    let original = if layer == "base" {
+                        key.alts.first()?.label()
+                    } else {
+                        key.tap.label()
+                    };
+                    Some((id, original))
+                })
+                .collect();
+            (!keys.is_empty()).then_some(keys)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+pub fn layers(number_row: bool, split: bool) -> Vec<Layer> {
+    configured(
+        &crate::config::Config {
+            number_row,
+            ..Default::default()
+        },
+        split,
+    )
+}
+
+pub fn configured(cfg: &crate::config::Config, split_halves: bool) -> Vec<Layer> {
+    let number_row = cfg.number_row;
     let mut layers = stock();
     if split_halves {
         split(&mut layers);
     }
+    arrange(&mut layers[0].1, &cfg.arrangement, split_halves);
     let digits = || DIGITS.iter().map(|d| k(d)).collect::<Vec<_>>();
     layers
         .into_iter()
@@ -425,6 +548,25 @@ pub fn layers(number_row: bool, split_halves: bool) -> Vec<Layer> {
                     source.remove(0);
                 }
                 _ => {}
+            }
+            if !cfg.shortcuts.is_empty() && matches!(id, "base" | "sym" | "sym2") {
+                let n = rows.len() - 1;
+                for key in rows[..n].iter_mut().flatten() {
+                    if let Some(slot) = shortcut_id(id, key)
+                        && let Some(text) = cfg.shortcuts.get(&slot)
+                    {
+                        let mut first = Action::Text(text.clone());
+                        if id != "base" {
+                            if key.tap == first {
+                                continue;
+                            }
+                            std::mem::swap(&mut first, &mut key.tap);
+                            key.alts.retain(|k| k != &key.tap);
+                        }
+                        key.alts.retain(|k| k != &first);
+                        key.alts.insert(0, first);
+                    }
+                }
             }
             Layer {
                 id: id.into(),

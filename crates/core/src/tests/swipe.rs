@@ -204,14 +204,14 @@ fn common(lang: &str, count: usize) -> Vec<String> {
     all.into_iter().take(count).map(|(w, _)| w).collect()
 }
 
-fn query(path: Vec<(f32, f32)>, before: &str, mode: LangMode, sv_bias: f32) -> SwipeQuery {
+fn query(path: Vec<(f32, f32)>, before: &str, mode: LangMode, second_bias: f32) -> SwipeQuery {
     SwipeQuery {
         path,
         times: Vec::new(),
         grid: grid(&qwerty()),
         before: before.to_string(),
         mode,
-        sv_bias,
+        second_bias,
         live: false,
     }
 }
@@ -225,7 +225,7 @@ fn decode(q: &SwipeQuery, limit: usize) -> Vec<String> {
 fn accuracy(
     words: &[String],
     mode: LangMode,
-    sv_bias: f32,
+    second_bias: f32,
     sloppy: f32,
 ) -> (f32, f32, Vec<(String, String)>) {
     let layout = qwerty();
@@ -234,7 +234,12 @@ fn accuracy(
     let mut misses = Vec::new();
     for w in words {
         let got = decode(
-            &query(synth_swipe(&layout, w, sloppy, &mut n), "", mode, sv_bias),
+            &query(
+                synth_swipe(&layout, w, sloppy, &mut n),
+                "",
+                mode,
+                second_bias,
+            ),
             3,
         );
         let hit = |g: &String| g.to_lowercase() == *w;
@@ -259,7 +264,12 @@ fn a_clean_swipe_over_a_word_decodes_to_it() {
         "hello", "the", "keyboard", "swipe", "typing", "because", "people", "world",
     ] {
         let got = decode(
-            &query(synth_swipe(&layout, w, 0.0, &mut n), "", LangMode::En, 0.0),
+            &query(
+                synth_swipe(&layout, w, 0.0, &mut n),
+                "",
+                LangMode::Single("en"),
+                0.0,
+            ),
             5,
         );
         assert_eq!(got.first().map(String::as_str), Some(w), "{w}: {got:?}");
@@ -274,7 +284,7 @@ fn common_words_swiped_sloppily_are_found_in_both_languages() {
     {
         let words = common(lang, 500);
         for sloppy in [0.3f32, 0.5] {
-            let (top1, top3, misses) = accuracy(&words, LangMode::Auto, bias, sloppy);
+            let (top1, top3, misses) = accuracy(&words, LangMode::Auto("en", "sv"), bias, sloppy);
             eprintln!(
                 "{lang} sloppy {sloppy}: top-1 {top1:.3} top-3 {top3:.3}; misses {:?}",
                 &misses[..misses.len().min(30)]
@@ -298,12 +308,12 @@ fn accents_contractions_and_names_go_in_as_written() {
         )
     };
     // Swedish å ä ö are swiped through a o: the word keeps its letters.
-    assert!(best("också", LangMode::Sv).contains(&"också".to_string()));
+    assert!(best("också", LangMode::Single("sv")).contains(&"också".to_string()));
     // English contractions are read without their apostrophe's key.
-    assert_eq!(best("dont", LangMode::En)[0], "don't");
+    assert_eq!(best("dont", LangMode::Single("en"))[0], "don't");
     // English "i" and its contractions, and names, take their capital.
-    assert_eq!(best("im", LangMode::En)[0], "I'm");
-    assert_eq!(best("monday", LangMode::En)[0], "Monday");
+    assert_eq!(best("im", LangMode::Single("en"))[0], "I'm");
+    assert_eq!(best("monday", LangMode::Single("en"))[0], "Monday");
 }
 
 #[test]
@@ -313,7 +323,7 @@ fn your_own_words_are_swiped_your_way_and_suppressed_ones_never() {
     let q = query(
         synth_swipe(&layout, "hyvel", 0.0, &mut n),
         "",
-        LangMode::En,
+        LangMode::Single("en"),
         0.0,
     );
     let user = UserWords::new(["Hyvel"]);
@@ -322,7 +332,7 @@ fn your_own_words_are_swiped_your_way_and_suppressed_ones_never() {
     let q = query(
         synth_swipe(&layout, "hello", 0.0, &mut n),
         "",
-        LangMode::En,
+        LangMode::Single("en"),
         0.0,
     );
     let mut personal = Personal::new();
@@ -340,7 +350,12 @@ fn your_own_words_are_swiped_your_way_and_suppressed_ones_never() {
 
 #[test]
 fn a_tiny_path_or_a_layer_without_letters_decodes_nothing() {
-    let mut q = query(vec![(50.0, 225.0), (70.0, 225.0)], "", LangMode::En, 0.0);
+    let mut q = query(
+        vec![(50.0, 225.0), (70.0, 225.0)],
+        "",
+        LangMode::Single("en"),
+        0.0,
+    );
     assert!(decode(&q, 3).is_empty());
     let mut n = Noise::new(4);
     q.path = synth_swipe(&qwerty(), "hello", 0.0, &mut n);
@@ -358,22 +373,22 @@ fn a_tiny_path_or_a_layer_without_letters_decodes_nothing() {
 fn the_word_before_chooses_between_alike_paths() {
     let layout = qwerty();
     let mut n = Noise::new(21);
-    let mut best = |before: &str, word: &str, mode: LangMode, sv_bias: f32| {
+    let mut best = |before: &str, word: &str, mode: LangMode, second_bias: f32| {
         decode(
             &query(
                 synth_swipe(&layout, word, 0.0, &mut n),
                 before,
                 mode,
-                sv_bias,
+                second_bias,
             ),
             3,
         )
     };
-    let got = best("I want ", "to", LangMode::En, 0.0);
+    let got = best("I want ", "to", LangMode::Single("en"), 0.0);
     assert_eq!(got[0], "to", "{got:?}");
     assert!(got.contains(&"too".to_string()), "{got:?}");
     for (before, want) in [("jag ", "har"), ("titta ", "här")] {
-        let got = best(before, "har", LangMode::Sv, 1.0);
+        let got = best(before, "har", LangMode::Single("sv"), 1.0);
         assert_eq!(got[0], want, "after {before:?}: {got:?}");
     }
 }
@@ -389,7 +404,7 @@ fn decoding_both_languages_is_fast_enough_for_the_worker() {
             query(
                 synth_swipe(&layout, w, 0.5, &mut n),
                 "",
-                LangMode::Auto,
+                LangMode::Auto("en", "sv"),
                 0.0,
             )
         })

@@ -12,12 +12,13 @@ import android.view.View;
 /**
  * One tactile-feedback owner for the IME, emoji query and draft preview.
  * The core decides when (a press, a release after a 200 ms hold, a tick per
- * cursor step or deleted word); this class decides how, in one of two
+ * cursor step or deleted word); this class decides how, in one of the
  * styles (Settings › Vibration style):
  *
  * - phone: the view's KEYBOARD_PRESS / KEYBOARD_RELEASE constants, which
  *   One UI routes to Samsung's own tuned keyboard effect (and which follow
  *   the phone's keyboard-vibration setting);
+ * - soft and deep: lighter and heavier press primitives.
  * - hyvel: hex's pair (KeyHaptics.kt, MIT): a click on press scaled by the
  *   strength setting, a tick on release. A composition primitive where the
  *   vibrator has it, else the predefined effect, and a raw one-shot pulse
@@ -39,19 +40,19 @@ final class Haptics {
     Haptics(Context context) { this(new AndroidDriver(context)); }
     Haptics(Driver driver) { this.driver = driver; }
 
-    boolean play(View source, String kind, int percent, boolean phone, boolean sound) {
+    boolean play(View source, String kind, int percent, String style, boolean sound) {
         if (source == null || !source.isAttachedToWindow() || !source.isShown()) return false;
         if (sound) {
             // Android's own key click, which follows the phone's touch-sound setting.
             android.media.AudioManager audio = source.getContext().getSystemService(android.media.AudioManager.class);
             if (audio != null) audio.playSoundEffect(android.media.AudioManager.FX_KEYPRESS_STANDARD);
         }
-        if (percent <= 0) return false;
-        if (phone) {
+        if (percent <= 0 || "off".equals(style)) return false;
+        if ("phone".equals(style)) {
             int constant = phoneConstant(kind);
             return constant >= 0 && source.performHapticFeedback(constant);
         }
-        return source.isHapticFeedbackEnabled() && play(kind, percent);
+        return source.isHapticFeedbackEnabled() && play(kind, percent, style);
     }
 
     /** The phone's keyboard feedback for each event, or -1. */
@@ -66,10 +67,15 @@ final class Haptics {
     }
 
     /** Hyvel's click: bounded touch feedback, no repeating vibration or bypass of system policy. */
-    boolean play(String kind, int percent) {
+    boolean play(String kind, int percent, String style) {
         if (percent <= 0 || percent > 100 || !driver.enabled()) return false;
         int primitive, effect, pulseMs;
-        switch (kind) {
+        String shape = "press".equals(kind) ? switch (style) {
+            case "soft" -> "tick";
+            case "deep" -> "hold";
+            default -> kind;
+        } : kind;
+        switch (shape) {
             case "press": primitive = VibrationEffect.Composition.PRIMITIVE_CLICK;
                 effect = VibrationEffect.EFFECT_CLICK; pulseMs = 20; break;
             case "release": case "tick": primitive = VibrationEffect.Composition.PRIMITIVE_TICK;

@@ -14,7 +14,8 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 
 /**
- * Sends dictation requests on one network worker: HTTPS (plain HTTP only to
+ * Dispatches each ticket on one worker. Local transcription finishes before
+ * any endpoint or API key lookup. Cloud uses HTTPS (plain HTTP only to
  * loopback, per the Rust endpoint policy), no redirects, no retries, bounded
  * responses. Each request belongs to a ticket opened on the main thread, so
  * a cancel at any point (queued, encoding, connecting, waiting) means it is
@@ -27,6 +28,7 @@ final class VoiceClient {
     interface Env {
         /** The policy-checked URL, or IllegalArgumentException saying why not. */
         String url(String settings, boolean cleanup);
+        String local(Call call, String engine, String language, short[] audio);
         /** The saved API key for `url`'s endpoint, or null. */
         String key(String url);
         byte[] body(String settings, String boundary, short[] pcm);
@@ -50,12 +52,20 @@ final class VoiceClient {
         final long ticket;
         private HttpURLConnection conn;
         private boolean cancelled;
+        private Runnable abort;
+
+        synchronized boolean onAbort(Runnable action) {
+            abort = cancelled ? null : action;
+            return !cancelled;
+        }
 
         Call(long ticket) { this.ticket = ticket; }
 
         synchronized void cancel() {
             cancelled = true;
             if (conn != null) conn.disconnect();
+            if (abort != null) abort.run();
+            abort = null;
         }
 
         synchronized boolean cancelled() { return cancelled; }
@@ -109,7 +119,7 @@ final class VoiceClient {
             worker.execute(() -> run(call, settings, pcm, original, context));
         } catch (RejectedExecutionException e) {
             if (pcm != null) Arrays.fill(pcm, (short) 0);
-            finish(call, false, "Network worker unavailable", 0, original != null);
+            finish(call, false, "Dictation worker unavailable", 0, original != null);
         }
     }
 
@@ -120,6 +130,14 @@ final class VoiceClient {
         Response r = null;
         try {
             if (call.cancelled()) return;
+            org.json.JSONObject voice = new org.json.JSONObject(settings).getJSONObject("voice");
+            String engine = voice.getString("engine");
+            if (!engine.equals("cloud")) {
+                if (cleanup) throw new IllegalArgumentException("Offline cleanup unavailable");
+                String text = env.local(call, engine, voice.getString("languages"), pcm);
+                finish(call, true, text, start, false);
+                return;
+            }
             String url = env.url(settings, cleanup), type = "application/json";
             String key = env.key(url);
             if (key == null) throw new IllegalArgumentException("No API key saved for this endpoint (settings › Voice)");

@@ -39,12 +39,9 @@ final class EngineData {
         }
     }
 
-    /**
-     * IO thread: unpack (if needed) and load the typing models. Every
-     * language listed is loaded; English is required, a language not
-     * shipped yet (Swedish) is simply absent.
-     */
+    /** IO thread. Publish both models together after verification. */
     static void loadTyping(Context app) {
+        UserSettings settings = new UserSettings(new ConfigStore(app));
         File dir;
         try {
             dir = install(p -> app.getAssets().open("typing/" + p), new File(app.getNoBackupFilesDir(), "typing"),
@@ -53,7 +50,8 @@ final class EngineData {
             Log.w(TAG, "typing models not installed; typing goes without suggestions", e);
             return;
         }
-        Log.i(TAG, "typing: " + NativeCore.ask("load_typing", "dir", dir.getAbsolutePath()));
+        Log.i(TAG, "typing: " + NativeCore.ask("load_typing", "dir", dir.getAbsolutePath(),
+                "primary", settings.get("primary"), "secondary", settings.get("secondary")));
     }
 
     /**
@@ -134,7 +132,7 @@ final class EngineData {
         }
     }
 
-    private static String hex(byte[] d) {
+    static String hex(byte[] d) {
         StringBuilder sb = new StringBuilder();
         for (byte x : d) sb.append(String.format("%02x", x & 0xff));
         return sb.toString();

@@ -25,6 +25,9 @@ pub const DEFAULT_PROMPT: &str = include_str!("../data/cleanup-prompt.txt");
 const OPENAI: &str = "https://api.openai.com/v1";
 
 pub fn url(v: &Voice, cleanup: bool) -> Result<String, String> {
+    if v.engine != "cloud" {
+        return Err("Offline dictation has no provider".into());
+    }
     let path = match cleanup {
         false => "audio/transcriptions",
         true if predicted(v) => "chat/completions",
@@ -72,10 +75,9 @@ pub fn body(v: &Voice, boundary: &str, samples: &[i16]) -> Result<Vec<u8>, Strin
     };
     field("model", &v.model);
     let languages: &[&str] = match v.languages.as_str() {
-        "en" => &["en"],
-        "sv" => &["sv"],
         "en_sv" => &["en", "sv"],
-        _ => &[],
+        "auto" => &[],
+        lang => &[lang],
     };
     if v.model == "gpt-transcribe" {
         for language in languages {

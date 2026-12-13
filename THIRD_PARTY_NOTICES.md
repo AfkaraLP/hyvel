@@ -27,6 +27,10 @@ app shows under Settings › About. `tools/licenses/gen.py --check` (part of
 
 | Asset | Source | Licence |
 |---|---|---|
+| Additional letter layouts | AOSP LatinIME at 127336e9, Hex at 6019293e and OJ Bucao’s Workman order from [xkeyboard-config 2.49](https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config) | Apache-2.0, MIT and [X.Org notices](licenses/xkeyboard-config.txt) |
+| On-device dictation | [Hex Android JNI](third_party/hex/README.md) at 6019293e, whisper.cpp at d1be6fde, transcribe.cpp at 60bed89d, libc++ | MIT and Apache-2.0 with LLVM exceptions, [notices](licenses/hex) |
+| Speech weights | Whisper Tiny (included) and Small (optional) Q5_1 by OpenAI and Gerganov. Optional NVIDIA Parakeet TDT-CTC 110M Q8_0 | [MIT](licenses/hex/whisper-model.txt), [CC BY 4.0](licenses/hex/parakeet-model.txt) |
+| German, Spanish, French, Italian, Norwegian Bokmål and Portuguese packs and common starter words | [Hex at 6019293e](https://github.com/anomalyco/hex/tree/6019293ef704560bc7084c242cd75e63eba5f10b/android/app/src/main/assets/typing). [Data sources and changes](licenses/hex/model-credits.txt) | MIT, CC BY 3.0, CC BY 4.0, CC0. Spanish spellings filtered with [RLA-ES](licenses/hex/rla-LICENSE.md) under [MPL 1.1](licenses/hex/mpl-1.1.txt) |
 | English typing model and sidecars: `assets/typing/en.hextm`, `en.valid`, `en.capitals`, `en.spellings` | Copied unchanged from hex at `b174c41f` (SHA-256 in `assets/typing/SHA256SUMS`). hex's data: Google Books Ngram v3 counts 1980–2019; SCOWL 2020.12.07 (sizes through 70); Leipzig Corpora Collection English news 2023–2025 | hex: MIT. Ngram: CC BY 3.0. SCOWL: permissive notice ([`licenses/hex/scowl.txt`](licenses/hex/scowl.txt)). Leipzig: CC BY 4.0 |
 | Suggestion filter `assets/typing/never-suggest.tsv` | hex at `b174c41f`, curated by hex from LDNOOBW `5faf2ba4` | hex: MIT; LDNOOBW: CC BY 4.0 |
 | Swedish typing model `assets/typing/sv.hextm`, validity list `sv.valid` | Built by `tools/dictgen` from Språkbanken Text corpus word statistics (GP2013, Bloggmix 2017, Familjeliv allmänna nöje, Flashback dator) and Familjeliv word pairs ([doi:10.23695/v7a6-xe77](https://doi.org/10.23695/v7a6-xe77)) | CC BY 4.0 |
@@ -34,8 +38,7 @@ app shows under Settings › About. `tools/licenses/gen.py --check` (part of
 | Inter 4.1 variable typeface `res/font/inter.ttf` | [rsms/inter](https://github.com/rsms/inter) `v4.1`, unmodified | SIL OFL 1.1 ([`licenses/inter/OFL.txt`](licenses/inter/OFL.txt)) |
 | Developer vocabulary `crates/core/data/dev-vocab.txt`, dictation cleanup prompt `crates/core/data/cleanup-prompt.txt`, `assets/vocabulary-format.txt`, icons and drawables | Written for Hyvel | MIT (Hyvel) |
 
-hex also ships a Spanish spelling filter under MPL 1.1 (RLA-ES); Hyvel ships
-only hex's English data, so no MPL-licensed data is included.
+Hex used [unmodified RLA-ES source dictionaries](https://github.com/LibreOffice/dictionaries/tree/762abe74008b94b2ff06db6f4024b59a8254c467/es) to filter Spanish spellings. Hyvel ships the resulting model and lists.
 
 ### Rust crates linked into `libkeyboardcore.so`
 

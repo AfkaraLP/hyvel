@@ -348,7 +348,7 @@ impl HexExport {
         let a = c.adaptive.as_ref();
         json!({
             "autocorrect": h["autocorrect"], "spatialAutocorrect": h["autocorrect"],
-            "swipeTyping": h["swipe"], "haptics": h["haptics"].as_u64().map(|v| v > 0),
+            "swipeTyping": h["swipe"], "haptics": h["haptics"].as_u64().map(|v| v > 0 && h["vibration_style"] != "off"),
             "learnHowIType": h["learn_words"], "keyboardLayout": c.language,
             "adaptiveTouch": a.map(|a| a.on), "adaptiveTouchActive": a.map(|a| a.in_use),
             // Hyvel never moves a key's touch area.

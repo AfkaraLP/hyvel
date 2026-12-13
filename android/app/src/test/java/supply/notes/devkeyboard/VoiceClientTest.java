@@ -22,10 +22,15 @@ import java.util.concurrent.TimeUnit;
  * transports only.
  */
 public class VoiceClientTest {
+    private static final String CLOUD = "{\"voice\":{\"engine\":\"cloud\"}}";
+    private static final String LOCAL = "{\"voice\":{\"engine\":\"tiny\",\"languages\":\"auto\"}}";
     static class Env implements VoiceClient.Env {
         final List<String> delivered = new CopyOnWriteArrayList<>();
         volatile int posts;
 
+        @Override public String local(VoiceClient.Call call, String engine, String language, short[] audio) {
+            return engine + "/" + language;
+        }
         @Override public String url(String settings, boolean cleanup) { return "https://example.test/v1/audio/transcriptions"; }
         @Override public String key(String url) { return "test-key-not-live"; }
         @Override public byte[] body(String settings, String boundary, short[] pcm) { return new byte[] {1}; }
@@ -54,12 +59,30 @@ public class VoiceClientTest {
         return true;
     }
 
+    @Test public void offlineNeverRequestsCloudEvenOnFailureOrCleanup() {
+        Env env = new Env() {
+            @Override public String url(String settings, boolean cleanup) { throw new AssertionError(); }
+            @Override public String local(VoiceClient.Call call, String engine, String language, short[] audio) {
+                if (call.ticket == 2) throw new IllegalArgumentException("model unavailable");
+                return super.local(call, engine, language, audio);
+            }
+        };
+        VoiceClient client = new VoiceClient(env, Runnable::run);
+        short[] pcm = audio();
+        client.send(client.open(1), LOCAL, pcm, null, null);
+        assertTrue(cleared(pcm));
+        client.send(client.open(2), LOCAL, audio(), null, null);
+        client.send(client.open(3), LOCAL, null, "original", "{}");
+        assertEquals(List.of("1:true:tiny/auto", "2:false:model unavailable", "3:false:Offline cleanup unavailable"), env.delivered);
+        assertEquals(0, env.posts);
+    }
+
     @Test public void aRequestIsSentOnceAndDeliveredWithItsTicket() {
         Env env = new Env();
         VoiceClient client = new VoiceClient(env, Runnable::run);
         short[] pcm = audio();
-        client.send(client.open(4), "{}", pcm, null, "{}");
-        client.send(client.open(5), "{}", null, "original", "{}");
+        client.send(client.open(4), CLOUD, pcm, null, "{}");
+        client.send(client.open(5), CLOUD, null, "original", "{}");
         assertEquals(List.of("4:true:transcript", "5:true:Cleaned."), env.delivered);
         assertTrue("audio is cleared once encoded", cleared(pcm));
     }
@@ -69,7 +92,7 @@ public class VoiceClientTest {
         ArrayDeque<Runnable> queued = new ArrayDeque<>();
         VoiceClient client = new VoiceClient(env, queued::add);
         short[] pcm = audio();
-        client.send(client.open(1), "{}", pcm, null, "{}");
+        client.send(client.open(1), CLOUD, pcm, null, "{}");
         client.cancel(1);
         while (!queued.isEmpty()) queued.remove().run();
         assertTrue(cleared(pcm));
@@ -84,7 +107,7 @@ public class VoiceClientTest {
         };
         ExecutorService worker = Executors.newSingleThreadExecutor();
         VoiceClient slow = new VoiceClient(blocked, worker);
-        slow.send(slow.open(2), "{}", audio(), null, "{}");
+        slow.send(slow.open(2), CLOUD, audio(), null, "{}");
         assertTrue(encoding.await(5, TimeUnit.SECONDS));
         slow.cancelAll();
         release.countDown();
@@ -95,7 +118,7 @@ public class VoiceClientTest {
 
         short[] rejected = audio();
         new VoiceClient(env, r -> { throw new RejectedExecutionException("shut down"); })
-                .send(new VoiceClient.Call(3), "{}", rejected, null, "{}");
+                .send(new VoiceClient.Call(3), CLOUD, rejected, null, "{}");
         assertTrue("rejected audio is cleared", cleared(rejected));
     }
 
@@ -111,7 +134,7 @@ public class VoiceClientTest {
                 throw new java.net.UnknownHostException("api.example");
             }
         };
-        new VoiceClient(env, Runnable::run).send(new VoiceClient.Call(7), "{}", audio(), null, "{}");
+        new VoiceClient(env, Runnable::run).send(new VoiceClient.Call(7), CLOUD, audio(), null, "{}");
         assertEquals(List.of("7:false:no network connection"), env.delivered);
     }
 

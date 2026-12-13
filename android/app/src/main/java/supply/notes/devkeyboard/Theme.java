@@ -22,7 +22,7 @@ import java.util.function.IntUnaryOperator;
  * renderers keep their paints and read the ints, never a lookup per frame.
  * Light and Dark, the keyboard's typeface (Inter) and the key palettes
  * (Black, White, Navy, Forest, Ember, Burgundy: KeyColors.kt) are hex's; the
- * scope's pearl, graphite and coral are hex's DotScope.swift (MIT). The
+ * scope uses the theme accent and error colour. The
  * other presets are their projects' official palettes (sources in DATA).
  */
 final class Theme {
@@ -49,30 +49,30 @@ final class Theme {
 
     // Roles, in DATA's order. A preset gives the first ten; shift-on (a 30% accent
     // tint, as editors tint a selection), pop-ups (its keys), their rim (its
-    // pressed colour) and the scope's dots (its labels) follow from them.
+    // pressed colour) follow from them.
     private static final int BG = 0, KEY = 1, SPECIAL = 2, PRESSED = 3, TEXT = 4, HINT = 5, ACCENT = 6,
-            ON_ACCENT = 7, ERROR = 8, COOL = 9, ACTIVE = 10, POPUP = 11, STROKE = 12, SCOPE = 13, ROLES = 14;
+            ON_ACCENT = 7, ERROR = 8, COOL = 9, ACTIVE = 10, POPUP = 11, STROKE = 12, ROLES = 13;
     /**
      * id, roles as hex (alpha first when not opaque), then after "|" the rest
      * of its palette, offered when editing (Hyvel's presets offer hex's
      * action colours). Roles: window, key, special key, pressed key, label,
      * hint, accent (Enter, shift lock, the swipe trail), ink on the accent,
      * dictation failure, dictation working; Hyvel's add shift-on, pop-up,
-     * pop-up rim and scope ink. A label colour other than the palette's text
+     * and pop-up rim. A label colour other than the palette's text
      * is where its text fails WCAG 4.5:1 on the special keys (ThemeTest).
      */
     private static final String[] DATA = {
-            "light e5e8ec ffffff ced3da b7bdc6 191c20 575e68 5b4dbf ffffff d1382e 667894 cfc8f2 f0f2f5 ced3da 333339",
-            "dark 191c20 32363d 434952 585f69 f5f6f7 aeb3bc c9b8f7 1e1633 ff614f b3c7e6 4b4466 202329 434952 dbd4c4",
+            "light e5e8ec ffffff ced3da b7bdc6 191c20 575e68 5b4dbf ffffff d1382e 667894 cfc8f2 f0f2f5 ced3da",
+            "dark 191c20 32363d 434952 585f69 f5f6f7 aeb3bc c9b8f7 1e1633 ff614f b3c7e6 4b4466 202329 434952",
             // hex's White, and its Black lifted one step so black keys stay visible on a true-black window.
-            "white e3e4e8 ffffff c5c5c9 d8dce4 000000 525763 007aff ffffff d1382e 667894 bfd7ff ffffff c5c5c9 333339",
-            "black 000000 1c1c1e 2c2c2e 48484a ffffff b3ffffff 007aff ffffff ff614f b3c7e6 3a3a3c 1c1c1e 48484a dbd4c4",
+            "white e3e4e8 ffffff c5c5c9 d8dce4 000000 525763 007aff ffffff d1382e 667894 bfd7ff ffffff c5c5c9",
+            "black 000000 1c1c1e 2c2c2e 48484a ffffff b3ffffff 007aff ffffff ff614f b3c7e6 3a3a3c 1c1c1e 48484a",
             // hex's tinted keys (OKLCH lightness 0.40, each state a step lighter at the hue) on the key colour at
             // half its lightness: special keys and pop-ups one step up, the held step as rim and shift-on.
-            "navy 15243b 294875 345381 416190 ffffff b3ffffff 2563eb ffffff ff614f b3c7e6 4f70a0 345381 4f70a0 dbd4c4",
-            "forest 112a1d 215339 2d5e44 3b6d51 ffffff b3ffffff 1f7a4c ffffff ff614f b3c7e6 4a7b5f 2d5e44 4a7b5f dbd4c4",
-            "ember 371b12 6e3524 7a402e 894e3c ffffff b3ffffff c2410c ffffff ff614f b3c7e6 995d4a 7a402e 995d4a dbd4c4",
-            "burgundy 38181e 6f303c 7c3b47 8b4955 ffffff b3ffffff bc4059 ffffff ff614f b3c7e6 9b5763 7c3b47 9b5763 dbd4c4",
+            "navy 15243b 294875 345381 416190 ffffff b3ffffff 2563eb ffffff ff614f b3c7e6 4f70a0 345381 4f70a0",
+            "forest 112a1d 215339 2d5e44 3b6d51 ffffff b3ffffff 1f7a4c ffffff ff614f b3c7e6 4a7b5f 2d5e44 4a7b5f",
+            "ember 371b12 6e3524 7a402e 894e3c ffffff b3ffffff c2410c ffffff ff614f b3c7e6 995d4a 7a402e 995d4a",
+            "burgundy 38181e 6f303c 7c3b47 8b4955 ffffff b3ffffff bc4059 ffffff ff614f b3c7e6 9b5763 7c3b47 9b5763",
             // Catppuccin (github.com/catppuccin/palette palette.json @07d02aa1, MIT): window mantle (Latte: crust),
             // keys surface0-2 (Latte: base, surface0, surface1), text, subtext0, mauve on crust (Latte: base), red, blue.
             "catppuccin-latte dce0e8 eff1f5 ccd0da bcc0cc 4c4f69 6c6f85 8839ef eff1f5 d20f39 1e66f5 | dc8a78 dd7878 ea76cb e64553 fe640b df8e1d 40a02b 179299 04a5e5 209fb5 7287fd",
@@ -224,10 +224,10 @@ final class Theme {
         stripSecondary = ink(hint, stripText, background);
         divider = mix(background, stripText, .12f);
         chip = key;
-        scope = ink(r[SCOPE], stripText, background);
-        scopeCore = mix(scope, dark ? WHITE : BLACK, .7f);
-        scopeCool = r[COOL];
-        scopeFail = r[ERROR];
+        scope = ink(accent, mix(accent, stripText, .5f), background);
+        scopeCore = ink(mix(scope, stripText, .38f), scope, background);
+        scopeCool = ink(mix(scope, r[COOL], .45f), scope, background);
+        scopeFail = ink(r[ERROR], stripText, background);
         radius = number(custom, 0);
         edge = number(custom, 1);
         hints = number(custom, 2);
@@ -308,7 +308,6 @@ final class Theme {
         for (int i = 0; i < t.length; i++) r[i < ERROR ? i : i + 2] = color.applyAsInt(t[i]) | BLACK;
         r[ERROR] = hyvel[ERROR];
         r[COOL] = hyvel[COOL];
-        r[SCOPE] = hyvel[SCOPE];
         return new Theme("dynamic", r, palette(r, HYVEL_ACCENTS), custom);
     }
 

@@ -279,7 +279,7 @@ impl Session {
                 grid,
                 before,
                 mode: self.lang_mode(),
-                sv_bias: self.edit.sv_bias,
+                second_bias: self.edit.second_bias,
                 live,
             },
             at,
