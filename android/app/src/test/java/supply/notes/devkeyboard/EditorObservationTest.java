@@ -5,12 +5,21 @@ import static org.junit.Assert.assertNull;
 
 import org.junit.Test;
 
-/**
- * A replaced session (after an internal error) must adopt the editor as it
- * is now (review C1): the current selection and text around it, not the
- * selection/text the field had when it opened.
- */
 public class EditorObservationTest {
+
+    @Test
+    public void browserWindowMustIncludeTheStartOfTheAddress() {
+        String url = "https://m.youtube.com/watch?v=ABC_d3FZ-01&pp=demo%3D%3D";
+        int n = url.length();
+        assertEquals(url, EditorObservation.address(url, 0, 0, n, -1, -1));
+        assertEquals(url, EditorObservation.address(url, -1, 0, n, n, 0));
+        assertEquals(url, EditorObservation.address(url, -1, 18, 18, 18, 18));
+        assertNull(EditorObservation.address(url, 4, 0, n, 0, n));
+        assertNull(EditorObservation.address(url, -1, 0, n, 4, n + 4));
+        assertNull(EditorObservation.address(url, -1, 0, n, 0, n + 1));
+        assertNull(EditorObservation.address(url, -1, -1, -1, -1, -1));
+        assertNull(EditorObservation.address(url, -1, 0, n + 1, 0, n + 1));
+    }
 
     @Test
     public void aReplacedSessionAdoptsTheEditorAsItIsNow() {

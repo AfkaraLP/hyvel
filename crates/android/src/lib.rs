@@ -883,8 +883,14 @@ impl Query {
         use Query::*;
         let parsed = |settings: &str| Config::parse(settings);
         let value = match self {
-            CleanLink { text, shared } => hyvel_core::links::parse(&text, shared)
-                .map_or_else(|| json!({}), |link| json!(link)),
+            CleanLink { text, shared } => {
+                let link = if shared {
+                    hyvel_core::links::parse(&text, true)
+                } else {
+                    hyvel_core::links::address(&text)
+                };
+                link.map_or_else(|| json!({}), |link| json!(link))
+            }
             Settings { settings } => ok_json("settings", parsed(&settings).map(|c| c.to_json())),
             CustomKeys { settings, layer } => ok_json(
                 "rows",

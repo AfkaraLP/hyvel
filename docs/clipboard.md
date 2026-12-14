@@ -11,8 +11,10 @@ MIT).
 ## Clean links
 
 - **In a browser**, tap the address bar, then **Copy clean link** above
-  the keys. The button reads the URL field once when tapped. Some browsers
-  show a search field or hide the address. In that case use **Share**.
+  the keys. Hyvel reads the URL field only when tapped. It can use a
+  fully selected address and adds `https://` when the browser shows a
+  bare domain such as `m.youtube.com/watch?v=ABC_d3FZ-01`. If the browser
+  hides the address or only exposes a search field, use **Share**.
 - **In an app or browser**, choose **Share → Clean link** in Android's
   app list. Select the same action on highlighted text where supported.
   Review the link and choose **Copy link** or **Share…**. Back cancels.
@@ -31,7 +33,7 @@ MIT).
   copy. These actions leave the system clipboard unchanged.
 
 Hyvel removes known campaign and click tags locally. X post share tags
-and YouTube's `si` are site-specific. YouTube Shorts become regular
+and YouTube's `si` and `pp` are site-specific. YouTube Shorts become regular
 watch links. Timestamps, playlist positions, fragments and unknown
 parameters stay intact. Recognized signed URLs stay unchanged. A link can
 still identify you through its path, other parameters or a redirect.
@@ -175,6 +177,7 @@ password ([KeyboardSink at eda232c](https://github.com/SimonSchubert/omalauncher
 
 ## Tests
 
+`EditorObservationTest` (address windows with missing or partial offsets),
 `links.rs` and `tests/data/links.tsv` (link cleanup and preview choices),
 `tests/clipboard.rs` (paste routing, what history keeps, pins across clear,
 expiry and a restart, chip identity and redaction), JVM `PasswordManagerTest` (which app the

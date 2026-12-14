@@ -30,6 +30,16 @@ final class EditorObservation {
                 text.subSequence(e, text.length()).toString());
     }
 
+    /** Android may omit the window offset. Matching both selection endpoints
+     * to the editor's absolute selection then places the window at zero. */
+    static CharSequence address(CharSequence text, int offset, int a, int b, int reportedA, int reportedB) {
+        int start = Math.min(a, b), end = Math.max(a, b);
+        if (start < 0 || end > text.length()) return null;
+        if (offset == 0) return text;
+        return offset == -1 && start == Math.min(reportedA, reportedB)
+                && end == Math.max(reportedA, reportedB) ? text : null;
+    }
+
     /**
      * The editor now, for a new session: the surrounding-text read when it is
      * usable, else the last selection the editor reported (text unknown);
