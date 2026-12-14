@@ -174,5 +174,9 @@ run = "python tools/ci/release_manifest.py"
 [tasks."apk:collect"]
 run = "python tools/ci/collect_apks.py"
 
+[tasks."apk:check"]
+description = "Verify 16 KB ZIP and ELF alignment in a built APK"
+run = "python tools/ci/check_apk.py"
+
 [tasks."perf:fetch"]
 run = "cargo fetch --manifest-path tools/perf/Cargo.toml --locked"
