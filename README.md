@@ -69,6 +69,9 @@ Download the signed APK from [Releases](https://github.com/notes-supply/hyvel/re
 Open Hyvel, tap **Turn on Hyvel** and enable **Hyvel (dev)** in Android
 settings. Return to Hyvel and tap **Choose keyboard**.
 
+Hyvel doesn't require a restart. After a reboot, Hyvel becomes available
+once you unlock the phone for the first time.
+
 Public alpha builds update one another. Android cannot install them over
 a private or self-built copy signed with another key. Uninstalling clears
 your local data.

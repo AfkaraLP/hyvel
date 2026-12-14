@@ -11,7 +11,8 @@ independent lanes and one stable required **CI gate**:
 - **Rust and repository:** host tests/lints, notices,
   workflow/security/docs/publication checks and Rust API documentation.
 - **Android:** JVM tests, lint, native staging and the unsigned release APK,
-  in one Gradle invocation.
+  in one Gradle invocation. Before upload, `mise run apk:collect` checks
+  16 KB alignment in the APK and each native library.
 - **Performance:** fresh same-runner base/candidate instruction comparison.
 
 There are no filename filters that can silently miss a cross-language dependency,
@@ -63,8 +64,13 @@ The private development key signs a separate series of builds. Both use
 the same package name, so Android only accepts updates within each series.
 
 Check the signature with `apksigner verify --print-certs` and compare the
-certificate with the fingerprint above. Verify ZIP alignment and compare
-every APK entry with the verified payload. Keep keys outside Git and Actions.
+certificate with the fingerprint above. Run `mise run apk:check "$apk"` on
+the signed APK and compare every entry with the verified payload. Keep keys
+outside Git and Actions.
+
+`zipalign` checks where a library starts in the APK. Each ELF load segment
+inside it also needs 16 KB alignment. Cargo links the keyboard separately
+from the CMake speech build, so each build sets its own linker options.
 
 In a clean release directory, put the signed APK alongside the verified
 candidate's `manifest.json`, renamed to `ci-manifest.json`. Set `version` and

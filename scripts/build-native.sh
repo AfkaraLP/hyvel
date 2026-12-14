@@ -47,7 +47,9 @@ for abi in "${ABIS[@]}"; do
   export "CARGO_TARGET_${upper}_LINKER=$BIN/${triple}${MIN_SDK}-clang"
   export "CC_${triple//-/_}=$BIN/${triple}${MIN_SDK}-clang"
   export "AR_${triple//-/_}=$BIN/llvm-ar"
-  cargo build --locked -q "${cargo_flags[@]}" --target "$triple" -p hyvel-android
+  # Cargo links the JNI library outside CMake, so pass Android's page size here too.
+  cargo rustc --locked -q "${cargo_flags[@]}" --target "$triple" -p hyvel-android --lib -- \
+    -C link-arg=-Wl,-z,max-page-size=16384,-z,common-page-size=16384
   out="android/app/src/main/jniLibs/$abi"
   mkdir -p "$out"
   cp "$TARGET_DIR/$triple/$PROFILE/libkeyboardcore.so" "$out/"
