@@ -682,17 +682,38 @@ public final class KeyboardService extends InputMethodService
 
     // ---- paste, clipboard, autofill, password manager -----------------------------
 
-    /** A single user-initiated read of a URL field, never an editor mirror or a page lookup. */
+    private boolean addressActive(long field, InputConnection ic) {
+        return field == fieldGeneration && ic != null && ic == getCurrentInputConnection()
+                && currentEditor != null && editorKind == 7 && !EditorPolicy.privateMode(currentEditor)
+                && !privateContext() && isInputViewShown();
+    }
+
+    /** Read the live URL field only on tap. Recheck ownership after editor IPC. */
     void copyAddress() {
         long field = fieldGeneration;
         InputConnection ic = getCurrentInputConnection();
-        if (ic == null || currentEditor == null || editorKind != 7 || privateContext() || !isInputViewShown()) return;
-        SurroundingText st = ic.getSurroundingText(LinkActivity.LIMIT + 1, LinkActivity.LIMIT + 1, 0);
-        if (field != fieldGeneration || privateContext() || !isInputViewShown()) return;
-        String url = st == null || st.getOffset() != 0 ? ""
-                : LinkActivity.link(st.getText(), false).optString("clean");
-        if (url.isEmpty()) notice("No full web address here. Try Share → Clean link.");
+        if (!addressActive(field, ic)) return;
+        CharSequence text = readAddress(field, ic);
+        if (!addressActive(field, ic)) return;
+        String url = LinkActivity.link(text, false).optString("clean");
+        if (url.isEmpty()) notice("Can’t read this address. Use Share → Clean link.");
         else LinkActivity.copy(this, url);
+    }
+
+    private CharSequence readAddress(long field, InputConnection ic) {
+        SurroundingText st = ic.getSurroundingText(LinkActivity.LIMIT + 1, LinkActivity.LIMIT + 1, 0);
+        if (st != null && st.getText().length() > 0) {
+            return EditorObservation.address(st.getText(), st.getOffset(), st.getSelectionStart(),
+                    st.getSelectionEnd(), lastSelStart, lastSelEnd);
+        }
+        // A browser without surrounding text can still confirm a Select All.
+        int end = Math.max(lastSelStart, lastSelEnd);
+        if (Math.min(lastSelStart, lastSelEnd) != 0 || end <= 0 || end > LinkActivity.LIMIT
+                || !addressActive(field, ic)) return null;
+        CharSequence selected = ic.getSelectedText(0);
+        if (selected == null || selected.length() != end || !addressActive(field, ic)) return null;
+        CharSequence after = ic.getTextAfterCursor(1, 0);
+        return after != null && after.length() == 0 ? selected : null;
     }
 
     /**

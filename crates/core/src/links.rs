@@ -22,7 +22,34 @@ pub(crate) fn shortcut(text: &str) -> Option<(&'static str, String)> {
     }
 }
 
-/// A share may have a title. The address bar and the clipboard must be just a URL.
+/// A browser can hide the scheme in its editable address. Only infer HTTPS
+/// for a dotted hostname here. Clipboard text and shares stay explicit.
+pub fn address(text: &str) -> Option<Link> {
+    let text = text.trim();
+    let host = text.split(['/', '?', '#']).next()?;
+    if host.contains(':') {
+        return parse(text, false);
+    }
+    let (_, tld) = host.rsplit_once('.')?;
+    if host.len() > 253
+        || tld.len() < 2
+        || !tld.bytes().all(|b| b.is_ascii_alphabetic())
+        || host.split('.').any(|label| {
+            label.is_empty()
+                || label.len() > 63
+                || label.starts_with('-')
+                || label.ends_with('-')
+                || !label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+    {
+        return None;
+    }
+    parse(&format!("https://{text}"), false)
+}
+
+/// A share may have a title. Other inputs must be just one web URL.
 pub fn parse(text: &str, shared: bool) -> Option<Link> {
     let url = if shared {
         let mut urls = text.split_whitespace().filter(|s| s.contains("://"));
@@ -125,6 +152,35 @@ pub fn parse(text: &str, shared: bool) -> Option<Link> {
     }
     let embed = preview.map(|p| format!("https://sharing.sh{}", p.share_path));
     Some(Link { clean, embed })
+}
+
+#[test]
+fn only_the_address_bar_can_restore_a_hidden_scheme() {
+    let video = "m.youtube.com/watch?v=ABC_d3FZ-01&pp=demo%3D%3D&t=85#here";
+    assert_eq!(
+        address(video).unwrap().clean,
+        "https://m.youtube.com/watch?v=ABC_d3FZ-01&t=85#here"
+    );
+    assert!(parse(video, true).is_none());
+    assert!(shortcut(video).is_none());
+    assert_eq!(
+        address("http://example.org/a?utm_source=demo")
+            .unwrap()
+            .clean,
+        "http://example.org/a"
+    );
+    for bad in [
+        "watch?v=ABC_d3FZ-01",
+        "find example.org",
+        "name@example.org",
+        "a..example.org/path",
+        "javascript:example.org",
+        "https://user@example.org",
+        "example.org/path https://other.example",
+        "example.org/\u{202e}path",
+    ] {
+        assert!(address(bad).is_none(), "{bad}");
+    }
 }
 
 #[test]
