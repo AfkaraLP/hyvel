@@ -577,7 +577,7 @@ impl Session {
             voice: self.voice.state_name(),
             voice_available: self.cfg.voice.enabled && !private,
             content_profile: self.content_profile(),
-            wide_layout: self.wide_layout(),
+            split: self.layers_mode == Mode::Split,
             toolbar: crate::toolbar::ToolState {
                 language,
                 private,
@@ -634,9 +634,7 @@ impl Session {
     /// Measure for the incoming width, before Android supplies the new bounds.
     /// Both arrangements have the same number of rows on each layer.
     pub fn height_for_width(&self, width_px: u32, density: f32) -> u32 {
-        let split = self.cfg.wide_layout == WideLayout::Split
-            && layout::can_split(width_px as f32 / density, self.screen);
-        let rows = self.rows_for(split);
+        let rows = self.rows_for(self.split_at(width_px, density));
         // Size for the tallest layer so switching layers never resizes the window.
         self.layers
             .iter()
@@ -692,10 +690,9 @@ impl Session {
         self.bounds.map(|_| self.layers_mode)
     }
 
-    fn wide_layout(&self) -> Option<WideLayout> {
-        let b = self.bounds?;
-        layout::can_split(b.width_px as f32 / b.density, self.screen)
-            .then_some(self.cfg.wide_layout)
+    fn split_at(&self, width_px: u32, density: f32) -> bool {
+        self.cfg.wide_layout == WideLayout::Split
+            && layout::can_split(width_px as f32 / density, self.screen)
     }
 
     fn relayout(&mut self, fx: &mut Vec<Effect>) {
@@ -725,9 +722,13 @@ impl Session {
     /// its id when the new arrangement has it; touch points recorded on
     /// the old keys and results computed with them are dropped.
     fn sync_mode_layers(&mut self, fx: &mut Vec<Effect>) {
-        let mode = match self.wide_layout() {
-            Some(WideLayout::Split) => Mode::Split,
-            _ => Mode::Compact,
+        let mode = if self
+            .bounds
+            .is_some_and(|b| self.split_at(b.width_px, b.density))
+        {
+            Mode::Split
+        } else {
+            Mode::Compact
         };
         if mode == self.layers_mode {
             return;

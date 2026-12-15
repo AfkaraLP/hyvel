@@ -157,6 +157,33 @@ fn texts(fx: &[Effect]) -> Vec<String> {
 }
 
 #[test]
+fn drag_from_either_split_space_bar_moves_the_cursor_without_typing() {
+    let mut h = H::new();
+    h.s.set_bounds(crate::layout::Bounds {
+        width_px: 1802,
+        height_px: 640,
+        density: DP,
+    });
+    let mut bars = 0;
+    for k in snapshot(&h.s)
+        .keys
+        .into_iter()
+        .filter(|k| k.a11y.starts_with("Space"))
+    {
+        let (x, y) = (k.x + k.w / 2.0, k.y + k.h / 2.0);
+        let t = 1000 + bars * 500;
+        let mut fx = ev(&mut h, MotionAction::Down, 0, (x, y), t);
+        let end = (x - 30.0 * DP, y);
+        fx.extend(ev(&mut h, MotionAction::Move, 0, end, t + 200));
+        fx.extend(ev(&mut h, MotionAction::Up, 0, end, t + 250));
+        assert_eq!(moves(&fx), "LL");
+        assert!(texts(&fx).is_empty());
+        bars += 1;
+    }
+    assert_eq!(bars, 2);
+}
+
+#[test]
 fn dragging_space_moves_the_cursor_a_character_per_12_6_dp_after_17_dp() {
     let mut h = H::new();
     let (x, y) = super::centre(&h.s, "space");

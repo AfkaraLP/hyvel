@@ -84,9 +84,9 @@ single-line editors get an Enter key event. Only multiline documents get
 literal line breaks. A Search icon identifies a search action.
 
 The IME measures the incoming keyboard width before laying out its rows.
-The same width rule drives the keys and the toolbar's layout switch.
-Wide screens default to split. The switch saves `wide_layout` through
-`UserSettings` and applies it to the live session, just like Settings.
+Wide screens default to split. Layout settings save the preference in
+`wide_layout`. The session reports the effective split state so the toolbar
+can keep its two groups of actions near the edges.
 
 ## Session lifecycle and cancellation
 

@@ -50,7 +50,6 @@ final class Icons {
         def("shield", "M12 3 L19 6 V11.5 C19 16 16 19.5 12 21 C8 19.5 5 16 5 11.5 V6 Z");
         def("code", "M8 8 L4 12 L8 16", "M16 8 L20 12 L16 16", "M13.5 5.5 L10.5 18.5");
         def("keyboard", "R2 6 20 12 2", "!O6 10 1", "!O10 10 1", "!O14 10 1", "!O18 10 1", "M8 14.5 H16");
-        def("split_keyboard", "R1 6 9 12 2", "R14 6 9 12 2", "M4 10 H7 M4 14 H7", "M17 10 H20 M17 14 H20");
         def("shift", "M12 4 L4 12.5 H8.5 V20 H15.5 V12.5 H20 Z");
         def("shift_locked", "!M12 4 L4 12.5 H8.5 V17 H15.5 V12.5 H20 Z", "M8.5 20.5 H15.5");
         def("backspace", "M9 5 H19 A2 2 0 0 1 21 7 V17 A2 2 0 0 1 19 19 H9 L3 12 Z", "M12 9 L17 15",

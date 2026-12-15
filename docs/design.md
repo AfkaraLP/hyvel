@@ -13,8 +13,8 @@ Keep the typing path small enough to understand and measure.
 - Keep the suggestion strip visible while typing. The toolbar can collapse
   independently to give the editor more height.
 - Split wide screens into two thumb halves by default. Keep the cover
-  screen full width, even sideways. Let people switch on the toolbar and
-  remember their choice. The gap ignores touches except for the half-key
+  screen full width, even sideways. Remember the choice in Layout
+  settings. The gap ignores touches except for the half-key
   allowance at each inner edge.
 
 ## Settings and data

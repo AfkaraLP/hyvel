@@ -42,7 +42,7 @@ phone.
 |---|---|
 | Rows by screen width and size (hex's table), Gboard's bottom rows, touches between and beside keys hit the nearest key | `layouts::qwerty_follows_hex_rows_by_screen_width_and_size`, `the_bottom_rows_keep_gboards_widths`, `touches_between_beside_and_below_keys_type_the_nearest_key` |
 | Thumb controls stay put across layers and the number row | `layouts::switching_layers_keeps_every_thumb_control_in_place`, `the_number_row_switch_moves_the_digits_not_the_keys` |
-| Split by default on the unfolded screen, full-width cover, switch while composing, reachability across Fold7 widths, both Bs, held keys and pending predictions on resize | `split::*` |
+| Split by default on the inner screen, full-width cover, changing modes while composing, Fold7 reach, both copies of G and V, held keys and pending predictions on resize | `split::*` |
 | Enter during composition and after moving the cursor, wrapping searches, single-line keys, multiline returns and custom Android actions | `keys_and_editing::enter_follows_the_field_even_while_composing_or_after_moving_the_cursor`, `EditorPolicyTest` |
 | Tap, compose, backspace (graphemes, repeat, no context), raw and password editors, Shift and Caps, Ctrl chords, cancel and resize mid-gesture, external cursor moves, Shift+Space word selection, accessibility activation, settings reload | `keys_and_editing::*` |
 | Hold menus: timing, default on release, sliding, cancel, second finger, rollover, Shift forms, lifecycle boundaries, accessibility, digits and their symbols, the hidden number row, Nordic letters, every entry inside the window and reachable | `hold_menu::*`; `layout::tests::popup_*` |

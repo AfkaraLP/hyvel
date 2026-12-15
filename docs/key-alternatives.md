@@ -7,18 +7,26 @@ its digit.
 
 ## Foldables and tablets
 
-On a wide display the keys split into two halves. Either thumb can reach
-Space, Shift and the middle letter on the bottom letter row (B on QWERTY).
-Tap **Full width** at the right of the toolbar for one continuous keyboard.
-Tap **Split** to go back. Both choices are also in **Layout → Wide screens**.
+On a wide display, each thumb gets its own space bar. Drag either one to
+move the cursor. Shift stays above the symbol switch and Backspace stays
+above Enter. Comma and period stay on the bottom row.
+
+Open **Settings → Layout** and turn off **Split on wide screens** for one
+continuous keyboard. Use **Try keys** to try both arrangements.
+
+On QWERTY, you can type G and V with either thumb. These were the two
+letters without a clear preference for the nearer thumb in a
+[study of two-thumb phone typing](https://www.mdpi.com/2076-3417/13/22/12417).
+[Gboard on the Galaxy Fold](https://9to5google.com/2022/06/30/gboard-split-keyboard/)
+also shares these two letters. Hyvel splits its own rows after applying
+your letter layout. Both copies keep the same hold menu and shortcuts.
 
 The keyboard needs 600 dp of space across, even if it spans two apps. The
 cover screen stays full width when turned sideways. Folding the phone or
 switching layouts keeps the word you're typing and cancels held keys.
 
-Build 100 starts wide screens in split mode, including on upgrade. Earlier
-builds saved the same value for full width and the untouched default.
-If you prefer the old layout, choose **Full width** once.
+When upgrading from builds before 100, wide screens start in split mode.
+Earlier builds saved the same value for full width and the untouched default.
 
 ## Symbol shortcuts
 
@@ -120,8 +128,7 @@ send digit key events. Digits on the symbol pages and keypad stay digits.
 
 For Swedish on QWERTY, hold A for `å` or `ä` and O for `ö`. Near the right
 edge, hold P for `å`, K for `ö` or L for `ä`. These positions approximate
-LatinIME's Swedish layout. Shift gives `Å Ö Ä`. In split mode the
-apostrophe key also offers `ä`.
+LatinIME's Swedish layout. Shift gives `Å Ö Ä`.
 
 `layout::popup_geometry` follows LatinIME's `MoreKeysKeyboard`.
 Menus have up to five columns, or six for the period. The first entry

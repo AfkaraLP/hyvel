@@ -84,7 +84,7 @@ final class UserSettings {
     }
 
     private String set(String key, Object value, JSONObject custom) {
-        // The keyboard can change wide_layout while this screen is still open.
+        // Another settings window can be open alongside this one.
         reloadIfChanged();
         try {
             JSONObject next = new JSONObject(values.toString());

@@ -99,7 +99,7 @@ pub const TOP_DP: f32 = 2.0;
 /// A keyboard at least this wide splits (when split is on).
 pub const SPLIT_WIDTH_DP: f32 = 600.0;
 /// Split halves: a square key cell every 52 dp at most (8.3 mm: the cover
-/// screen's 47 dp keycap plus the gap), so a half of six keys stays within
+/// screen's 47 dp keycap plus the gap), so each half stays within
 /// a thumb's reach from the screen's edge; at least 96 dp between halves.
 pub const THUMB_PITCH_DP: f32 = 52.0;
 pub const SPLIT_GAP_DP: f32 = 96.0;
@@ -243,13 +243,20 @@ pub fn layout_layer(
         } else {
             f32::INFINITY
         };
+        // Preserve the half-key stagger of A and L under Q/W and O/P.
+        // The outside margins still accept touches on those keys.
+        let inset = if split && layer.id == "base" && ri + 2 == last {
+            unit * 0.5
+        } else {
+            0.0
+        };
         let row_start = out.len();
         for (ci, key) in row.iter().enumerate() {
             let s = starts[ci];
             let x = if s >= boundary {
-                full - side - (total - s) * unit
+                full - side - inset - (total - s) * unit
             } else if split {
-                side + s * unit
+                side + inset + s * unit
             } else {
                 side + ((max_units - total) / 2.0 + s) * unit
             };

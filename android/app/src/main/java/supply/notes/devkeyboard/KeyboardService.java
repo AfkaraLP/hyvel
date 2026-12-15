@@ -388,20 +388,8 @@ public final class KeyboardService extends InputMethodService
         if (v == configVersion) return;
         // Retire local search and displayed clipboard history before reloading.
         if (panels != null) panels.fieldChanged();
-        applySettings(settings(store.read()));
-    }
-
-    void switchWideLayout() {
-        if (lastStatus == null || !lastStatus.has("wide_layout") || !isInputViewShown()) return;
-        UserSettings next = new UserSettings(store);
-        String error = next.set("wide_layout", lastStatus.optString("wide_layout").equals("split") ? "full" : "split");
-        if (error != null) notice("Layout unchanged. " + error);
-        else applySettings(next.json());
-    }
-
-    private void applySettings(String json) {
-        configVersion = store.version();
-        settingsJson = json;
+        configVersion = v;
+        settingsJson = settings(store.read());
         emojiToml = null;
         readSettings(settingsJson);
         session("set_config", "settings", settingsJson);
