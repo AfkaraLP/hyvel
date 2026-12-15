@@ -250,8 +250,7 @@ public final class KeyboardService extends InputMethodService
         int kind = EditorPolicy.kind(info);
         boolean multiline = (info.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
         int action = info.imeOptions & EditorInfo.IME_MASK_ACTION;
-        boolean enterAction = (info.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0
-                && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED;
+        boolean enterAction = EditorPolicy.enterAction(info) != null;
         boolean privateMode = EditorPolicy.privateMode(info);
         boolean search = action == EditorInfo.IME_ACTION_SEARCH;
         editorKind = kind;
@@ -389,8 +388,21 @@ public final class KeyboardService extends InputMethodService
         if (v == configVersion) return;
         // Retire local search and displayed clipboard history before reloading.
         if (panels != null) panels.fieldChanged();
-        configVersion = v;
-        settingsJson = settings(store.read());
+        applySettings(settings(store.read()));
+    }
+
+    void switchWideLayout() {
+        if (lastStatus == null || !lastStatus.has("wide_layout") || !isInputViewShown()) return;
+        UserSettings next = new UserSettings(store);
+        String error = next.set("wide_layout", lastStatus.optString("wide_layout").equals("split") ? "full" : "split");
+        if (error != null) notice("Layout unchanged. " + error);
+        else applySettings(next.json());
+    }
+
+    private void applySettings(String json) {
+        configVersion = store.version();
+        settingsJson = json;
+        emojiToml = null;
         readSettings(settingsJson);
         session("set_config", "settings", settingsJson);
         if (keyboard != null) keyboard.requestLayout();
@@ -569,9 +581,23 @@ public final class KeyboardService extends InputMethodService
     /** The current InputConnection as the dispatcher's editor. */
     private final class Editor implements EffectDispatcher.Editor {
         InputConnection ic;
+        long field;
+        boolean submit;
 
-        @Override public void begin() { ic.beginBatchEdit(); }
-        @Override public void end() { ic.endBatchEdit(); }
+        @Override public void begin() {
+            field = fieldGeneration;
+            submit = false;
+            ic.beginBatchEdit();
+        }
+        @Override public void end() {
+            // Some editors apply finishComposingText only at the end of the batch.
+            InputConnection target = ic;
+            long owner = field;
+            Integer action = submit && owner == fieldGeneration ? EditorPolicy.enterAction(currentEditor) : null;
+            target.endBatchEdit();
+            if (action != null && owner == fieldGeneration && target == getCurrentInputConnection())
+                target.performEditorAction(action);
+        }
 
         @Override
         public boolean replaceBefore(String expect, String text) {
@@ -625,10 +651,7 @@ public final class KeyboardService extends InputMethodService
             });
         }
 
-        @Override public void editorAction() {
-            EditorInfo info = getCurrentInputEditorInfo();
-            ic.performEditorAction(info != null ? info.imeOptions & EditorInfo.IME_MASK_ACTION : EditorInfo.IME_ACTION_DONE);
-        }
+        @Override public void editorAction() { submit = true; }
     }
 
     /** A soft key's down and up; true when the editor took both. */

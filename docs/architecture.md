@@ -76,6 +76,18 @@ dictation — leaves Rust as `Effect`s, is decoded by `EffectDispatcher`
 and applied by `KeyboardService` as its `Target`/`Editor`. There is no other
 code that calls `InputConnection` editing methods.
 
+Android reports the Enter action separately from whether the field can
+wrap. `EditorPolicy` respects `IME_FLAG_NO_ENTER_ACTION` and resolves custom
+action IDs. The session finishes the word as typed. The service ends the
+batch before delivering the action to the same field. Without an action,
+single-line editors get an Enter key event. Only multiline documents get
+literal line breaks. A Search icon identifies a search action.
+
+The IME measures the incoming keyboard width before laying out its rows.
+The same width rule drives the keys and the toolbar's layout switch.
+Wide screens default to split. The switch saves `wide_layout` through
+`UserSettings` and applies it to the live session, just like Settings.
+
 ## Session lifecycle and cancellation
 
 - `startInput`/`finishInput` bump a *generation*; pending suggestion results

@@ -9,7 +9,7 @@ use crate::text::Utf16;
 
 /// Bumped whenever the effect or snapshot JSON shape changes; the adapter
 /// refuses to start against a mismatched native library.
-pub const PROTOCOL_VERSION: u32 = 31;
+pub const PROTOCOL_VERSION: u32 = 32;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct CandidateItem {
@@ -103,6 +103,9 @@ pub struct Status {
     pub dataset_until: Option<u64>,
     /// The toolbar row in display order.
     pub toolbar: crate::toolbar::ToolState,
+    /// Show the layout switch only when both arrangements fit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wide_layout: Option<crate::config::WideLayout>,
     /// What was just copied, offered in the suggestion row (`clipboard_paste`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub copied: Option<Copied>,

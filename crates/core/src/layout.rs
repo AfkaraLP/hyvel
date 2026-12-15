@@ -110,13 +110,11 @@ pub enum Mode {
     Split,
 }
 
-/// Split on a wide keyboard when the setting allows it.
-pub fn mode(bounds: &Bounds, unfolded_split: bool) -> Mode {
-    if unfolded_split && bounds.width_px as f32 / bounds.density >= SPLIT_WIDTH_DP {
-        Mode::Split
-    } else {
-        Mode::Compact
-    }
+/// Use the actual IME width (it can span two apps). Turning a narrow
+/// cover screen sideways does not turn it into an unfolded display.
+pub fn can_split(width_dp: f32, screen: Option<Screen>) -> bool {
+    width_dp >= SPLIT_WIDTH_DP
+        && screen.is_none_or(|s| !s.landscape || s.smallest_width_dp >= SPLIT_WIDTH_DP)
 }
 
 /// Row heights in dp: the number row's step, every other row's, the gap

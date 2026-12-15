@@ -19,7 +19,7 @@ mod voice;
 use std::collections::{HashMap, VecDeque};
 
 use crate::action::{Action, Modifier, NamedKey};
-use crate::config::Config;
+use crate::config::{Config, WideLayout};
 use crate::effect::{Effect, HapticKind, Status};
 use crate::layout::{self, Bounds, KeyGeom, Layer, Mode, Rows, Screen};
 use crate::predict::LangMode;
@@ -401,9 +401,14 @@ impl Session {
         if cfg.voice.engine != self.cfg.voice.engine {
             self.voice_cancel_internal(&mut fx);
         }
+        if self.cfg.arrangement != cfg.arrangement
+            || self.cfg.number_row != cfg.number_row
+            || self.cfg.shortcuts != cfg.shortcuts
+        {
+            self.layers = crate::layouts::configured(&cfg, self.layers_mode == Mode::Split);
+            self.latched_layer = 0;
+        }
         self.cfg = cfg;
-        self.layers = crate::layouts::configured(&self.cfg, self.layers_mode == Mode::Split);
-        self.latched_layer = 0;
         self.privacy_transition(was_private, &mut fx);
         self.clipboard_config(&mut fx);
         if !self.cfg.voice.enabled {
@@ -572,6 +577,7 @@ impl Session {
             voice: self.voice.state_name(),
             voice_available: self.cfg.voice.enabled && !private,
             content_profile: self.content_profile(),
+            wide_layout: self.wide_layout(),
             toolbar: crate::toolbar::ToolState {
                 language,
                 private,
@@ -614,8 +620,23 @@ impl Session {
         self.latched_layer
     }
 
+    pub(crate) fn enter_searches(&self) -> bool {
+        self.editor
+            .as_ref()
+            .is_some_and(|ed| ed.profile.search && ed.profile.enter_action)
+            && self.meta() == 0
+    }
+
     pub fn desired_height(&self, density: f32) -> u32 {
-        let rows = self.rows();
+        self.height_for_width(self.bounds.map_or(0, |b| b.width_px), density)
+    }
+
+    /// Measure for the incoming width, before Android supplies the new bounds.
+    /// Both arrangements have the same number of rows on each layer.
+    pub fn height_for_width(&self, width_px: u32, density: f32) -> u32 {
+        let split = self.cfg.wide_layout == WideLayout::Split
+            && layout::can_split(width_px as f32 / density, self.screen);
+        let rows = self.rows_for(split);
         // Size for the tallest layer so switching layers never resizes the window.
         self.layers
             .iter()
@@ -631,13 +652,16 @@ impl Session {
 
     /// The rows for this screen, size, number row and arrangement.
     fn rows(&self) -> Rows {
+        self.rows_for(self.layers_mode == Mode::Split)
+    }
+
+    fn rows_for(&self, split: bool) -> Rows {
         let screen = self.screen.unwrap_or(Screen {
             smallest_width_dp: self
                 .bounds
                 .map_or(411.0, |b| b.width_px as f32 / b.density.max(0.1)),
             landscape: false,
         });
-        let split = self.layers_mode == Mode::Split;
         Rows::new(screen, self.cfg.keyboard_size, self.cfg.number_row, split)
     }
 
@@ -650,6 +674,7 @@ impl Session {
         self.relayout(&mut fx);
         self.ds_release_idle();
         self.ds_policy(); // the window may have changed
+        self.push_status(&mut fx);
         fx.push(Effect::Redraw { layout: true });
         fx
     }
@@ -664,9 +689,13 @@ impl Session {
     }
 
     pub fn mode(&self) -> Option<Mode> {
-        self.bounds
-            .as_ref()
-            .map(|b| layout::mode(b, self.cfg.unfolded_split))
+        self.bounds.map(|_| self.layers_mode)
+    }
+
+    fn wide_layout(&self) -> Option<WideLayout> {
+        let b = self.bounds?;
+        layout::can_split(b.width_px as f32 / b.density, self.screen)
+            .then_some(self.cfg.wide_layout)
     }
 
     fn relayout(&mut self, fx: &mut Vec<Effect>) {
@@ -696,8 +725,9 @@ impl Session {
     /// its id when the new arrangement has it; touch points recorded on
     /// the old keys and results computed with them are dropped.
     fn sync_mode_layers(&mut self, fx: &mut Vec<Effect>) {
-        let Some(mode) = self.mode() else {
-            return;
+        let mode = match self.wide_layout() {
+            Some(WideLayout::Split) => Mode::Split,
+            _ => Mode::Compact,
         };
         if mode == self.layers_mode {
             return;
@@ -1386,19 +1416,23 @@ impl Session {
             meta,
             removed,
         });
+        self.after_key(matches!(
+            key,
+            NamedKey::Left
+                | NamedKey::Right
+                | NamedKey::Up
+                | NamedKey::Down
+                | NamedKey::Home
+                | NamedKey::End
+                | NamedKey::PageUp
+                | NamedKey::PageDown
+        ));
+    }
+
+    fn after_key(&mut self, navigation: bool) {
         if let Some(ed) = &mut self.editor {
             ed.cursor_relocated = false;
-            ed.key_edit_pending = !matches!(
-                key,
-                NamedKey::Left
-                    | NamedKey::Right
-                    | NamedKey::Up
-                    | NamedKey::Down
-                    | NamedKey::Home
-                    | NamedKey::End
-                    | NamedKey::PageUp
-                    | NamedKey::PageDown
-            );
+            ed.key_edit_pending = !navigation;
             ed.expected.clear();
         }
         // Key events change the document in ways we do not mirror.

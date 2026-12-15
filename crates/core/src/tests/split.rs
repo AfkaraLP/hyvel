@@ -4,7 +4,7 @@
 //! testing, the typing core's touch geometry), and switching on resize.
 
 use crate::action::Action;
-use crate::config::Config;
+use crate::config::{Config, WideLayout};
 use crate::effect::Effect;
 use crate::layout::{self, Bounds, Mode, Rows, Screen};
 use crate::session::Session;
@@ -16,13 +16,6 @@ const D: f32 = 2.5;
 /// 900 dp: split; 400 dp: compact.
 const WIDE: u32 = 2250;
 const NARROW: u32 = 1000;
-
-/// Split on, as the setting turns it on (one full-width keyboard by default).
-fn split_cfg() -> Config {
-    let mut c = Config::default_config();
-    c.unfolded_split = true;
-    c
-}
 
 fn session(cfg: Config, width: u32) -> Session {
     let mut s = Session::new(cfg);
@@ -61,7 +54,7 @@ fn requested(fx: &[Effect]) -> u64 {
 
 /// The window becomes `width_px` wide, as the host measures it.
 fn resize(s: &mut Session, width_px: u32) -> Vec<Effect> {
-    let height_px = s.desired_height(D);
+    let height_px = s.height_for_width(width_px, D);
     s.set_bounds(Bounds {
         width_px,
         height_px,
@@ -139,12 +132,12 @@ fn every_key_is_apart_and_reachable_at_the_fold7_widths() {
             height_px: 0,
             density: d,
         };
-        let split = layout::mode(&bounds, true) == Mode::Split;
-        assert_eq!(split, width >= 600.0);
         let screen = Screen {
             smallest_width_dp: sw,
             landscape,
         };
+        let split = layout::can_split(full / d, Some(screen));
+        assert_eq!(split, sw >= 600.0);
         let rows = Rows::new(screen, 3, numbers, split);
         let layers = crate::layouts::layers(numbers, split);
         bounds.height_px = layers
@@ -222,20 +215,19 @@ fn the_fold7_unfolded_keys_are_square_thumb_keys_with_a_narrow_middle() {
         (750.0, false, 49.7, 122.2, 255.8),
         (832.0, true, 41.1, 204.2, 205.0),
     ] {
-        let mut s = Session::new(split_cfg());
+        let mut s = Session::new(Config::default());
         s.set_screen(Screen {
             smallest_width_dp: 750.0,
             landscape,
         });
-        // The host measures again once the width has chosen split.
-        for _ in 0..2 {
-            let height_px = s.desired_height(d);
-            s.set_bounds(Bounds {
-                width_px: (width * d).round() as u32,
-                height_px,
-                density: d,
-            });
-        }
+        let width_px = (width * d).round() as u32;
+        let height_px = s.height_for_width(width_px, d);
+        s.set_bounds(Bounds {
+            width_px,
+            height_px,
+            density: d,
+        });
+        assert_eq!(height_px, s.desired_height(d));
         let [q, a] = ["q", "a"].map(|l| keys_labelled(&s, l).remove(0));
         let b = keys_labelled(&s, "b");
         let near = |a: f32, b: f32| assert!((a - b).abs() < 0.6, "{a} != {b}");
@@ -281,8 +273,8 @@ fn the_keypad_is_on_the_right_with_zero_under_the_middle_column() {
 }
 
 #[test]
-fn both_bs_type_b_and_one_full_width_keyboard_is_the_default() {
-    let mut s = session(split_cfg(), WIDE);
+fn both_bs_type_b_and_open_their_own_menu() {
+    let mut s = session(Config::default(), WIDE);
     assert_eq!(s.mode(), Some(Mode::Split));
     let bs = keys_labelled(&s, "b");
     assert_eq!(bs.len(), 2, "one on each half");
@@ -304,15 +296,11 @@ fn both_bs_type_b_and_one_full_width_keyboard_is_the_default() {
     // The right-half B's hold menu opens on that key.
     assert!(!s.open_alternatives(bs[1].id).is_empty());
     assert_eq!(snapshot(&s).popup.expect("menu").key, bs[1].id);
-    // Without the setting: one full-width keyboard, one B.
-    let c = session(Config::default_config(), WIDE);
-    assert_eq!(c.mode(), Some(Mode::Compact));
-    assert_eq!(keys_labelled(&c, "b").len(), 1);
 }
 
 #[test]
 fn the_typing_core_sees_a_right_half_b_as_b() {
-    let mut s = session(split_cfg(), WIDE);
+    let mut s = session(Config::default(), WIDE);
     let bs = keys_labelled(&s, "b");
     // Near the top-left corner of the right-half B.
     let k = &bs[1];
@@ -339,7 +327,7 @@ fn the_typing_core_sees_a_right_half_b_as_b() {
 
 #[test]
 fn resizing_switches_the_arrangement_and_cancels_what_belonged_to_the_old_one() {
-    let mut s = session(split_cfg(), WIDE);
+    let mut s = session(Config::default(), WIDE);
     let bs = keys_labelled(&s, "b");
     // Type a letter, then hold the right-half B while the window narrows.
     let mut t = 1000;
@@ -384,7 +372,7 @@ fn resizing_switches_the_arrangement_and_cancels_what_belonged_to_the_old_one() 
 /// A suggestion still in flight when the arrangement changes is dropped.
 #[test]
 fn a_suggestion_in_flight_is_dropped_on_a_mode_change() {
-    let mut s = session(split_cfg(), WIDE);
+    let mut s = session(Config::default(), WIDE);
     let mut t = 1000;
     let b = keys_labelled(&s, "b").remove(1);
     let fx = tap(&mut s, &b, &mut t);
@@ -396,25 +384,36 @@ fn a_suggestion_in_flight_is_dropped_on_a_mode_change() {
     assert_eq!(s.candidates(), ["b"], "only the word as typed is pickable");
 }
 
-/// By default the unfolded Fold7 gets one full-width keyboard, as Samsung's
-/// and Gboard's do: Q at the left edge, P at the right, ten even keys and
-/// no gap in the middle.
 #[test]
-fn unfolded_the_default_is_one_keyboard_across_the_whole_width() {
+fn switching_to_full_width_keeps_the_word_and_restores_the_original_frame() {
     let d = FOLD7_DENSITY;
     let width = (750.0 * d).round() as u32;
-    let mut s = Session::new(Config::default_config());
+    let mut s = Session::new(Config::parse(r#"{"unfolded_split":false,"theme":"dark"}"#).unwrap());
     s.set_screen(Screen {
         smallest_width_dp: 750.0,
         landscape: false,
     });
-    let height_px = s.desired_height(d);
+    let height_px = s.height_for_width(width, d);
     s.set_bounds(Bounds {
         width_px: width,
         height_px,
         density: d,
     });
+    super::open(&mut s, TEXT, "");
+    assert_eq!(s.mode(), Some(Mode::Split));
+    let mut t = 1000;
+    let b = keys_labelled(&s, "b").remove(1);
+    tap(&mut s, &b, &mut t);
+    let mut cfg = s.config().clone();
+    cfg.wide_layout = WideLayout::Full;
+    let fx = s.set_config(cfg);
+    assert!(fx.iter().all(|e| !e.is_edit()));
     assert_eq!(s.mode(), Some(Mode::Compact));
+    let saved = Config::parse(&s.config().to_json()).unwrap();
+    assert_eq!(saved.theme, "dark");
+    assert_eq!(session(saved, WIDE).mode(), Some(Mode::Compact));
+    let a = keys_labelled(&s, "a").remove(0);
+    assert!(tap(&mut s, &a, &mut t).contains(&Effect::SetComposing { text: "ba".into() }));
     let row: Vec<KeySnapshot> = "qwertyuiop"
         .chars()
         .map(|c| keys_labelled(&s, &c.to_string()).remove(0))
@@ -429,4 +428,27 @@ fn unfolded_the_default_is_one_keyboard_across_the_whole_width() {
         assert!(gap < 8.0, "no dead middle: {gap} dp between keys");
     }
     assert_eq!(keys_labelled(&s, "b").len(), 1);
+}
+
+#[test]
+fn layout_switch_follows_the_keyboard_across_apps_folds_and_turns() {
+    let mut s = session(Config::default(), NARROW);
+    for (smallest_width_dp, landscape, width, expected) in [
+        (343., false, 1802, Some(WideLayout::Split)), // IME spans both apps
+        (685., false, NARROW, None),                  // a narrow window
+        (750., true, WIDE, Some(WideLayout::Split)),
+        (411., true, WIDE, None), // rotated cover
+        (750., false, WIDE, Some(WideLayout::Split)),
+    ] {
+        s.set_screen(Screen {
+            smallest_width_dp,
+            landscape,
+        });
+        let fx = resize(&mut s, width);
+        assert!(
+            fx.iter()
+                .any(|e| matches!(e, Effect::Status {status} if status.wide_layout == expected))
+        );
+        assert_eq!(snapshot(&s).split, expected.is_some());
+    }
 }

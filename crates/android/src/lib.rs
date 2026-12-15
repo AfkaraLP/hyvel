@@ -1130,13 +1130,13 @@ pub extern "system" fn Java_supply_notes_devkeyboard_NativeCore_motion(
     to_java(&mut env, &fx)
 }
 
-/// The keys' height for Android's smallest screen width and orientation,
-/// which choose the rows (hex's table).
+/// The keys' height for the incoming width and Android's screen profile.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_supply_notes_devkeyboard_NativeCore_measure(
     _: Env,
     _: JClass,
     h: jlong,
+    width_px: jint,
     smallest_width_dp: jint,
     landscape: jboolean,
     density: jfloat,
@@ -1148,7 +1148,7 @@ pub extern "system" fn Java_supply_notes_devkeyboard_NativeCore_measure(
                 smallest_width_dp: smallest_width_dp as f32,
                 landscape: landscape != 0,
             });
-            s.desired_height(density) as jint
+            s.height_for_width(width_px.max(0) as u32, density) as jint
         })
     })
 }

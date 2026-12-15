@@ -7,6 +7,14 @@ import android.view.inputmethod.EditorInfo;
 final class EditorPolicy {
     private EditorPolicy() {}
 
+    /** The command assigned to Enter, or null when the editor wants a return key. */
+    static Integer enterAction(EditorInfo info) {
+        if (info == null || (info.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0) return null;
+        if (info.actionLabel != null && info.actionLabel.length() > 0) return info.actionId;
+        int action = info.imeOptions & EditorInfo.IME_MASK_ACTION;
+        return action == EditorInfo.IME_ACTION_NONE || action == EditorInfo.IME_ACTION_UNSPECIFIED ? null : action;
+    }
+
     static int kind(EditorInfo info) {
         return omalauncherRawBridge(info) ? 2 : kind(info.inputType);
     }

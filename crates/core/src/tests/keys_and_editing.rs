@@ -136,6 +136,40 @@ fn backspace_edits_composition_then_deletes_graphemes() {
 }
 
 #[test]
+fn enter_follows_the_field_even_while_composing_or_after_moving_the_cursor() {
+    for (profile, expected) in [
+        (
+            EditorProfile {
+                search: true,
+                enter_action: true,
+                ..TEXT
+            },
+            Effect::EditorAction,
+        ),
+        (
+            EditorProfile {
+                multiline: false,
+                ..TEXT
+            },
+            key("enter", 0),
+        ),
+        (TEXT, commit("\n")),
+    ] {
+        let mut h = H::with(Config::default_config(), profile);
+        let label = if profile.search { "Search" } else { "Enter" };
+        h.tap("a");
+        assert_eq!(
+            edits(&h.tap(label)),
+            [Effect::FinishComposing, expected.clone()]
+        );
+        h.observe(Utf16(0), Utf16(0), None, Some("".into()), Some("a".into()));
+        assert_eq!(edits(&h.tap(label)), [expected]);
+        h.tap("Shift");
+        assert_eq!(edits(&h.tap("Enter")), [key("enter", 1)]);
+    }
+}
+
+#[test]
 fn raw_and_password_editors_never_compose() {
     let raw = EditorProfile {
         kind: EditorKind::Raw,
@@ -241,8 +275,7 @@ fn resize_mid_gesture_cancels_and_drops_stale_touches() {
     );
     assert!(h.s.pointer_down(1, 10.0, 10.0, old_gen, 5000).is_empty());
     assert_eq!(h.s.stats.dropped_touches, 1);
-    // The new width is laid out: one full-width keyboard (split is a setting).
-    assert!(!snapshot(&h.s).split);
+    assert!(snapshot(&h.s).split);
 }
 
 #[test]

@@ -118,7 +118,7 @@ mod tests {
             let action = Action::parse(a).unwrap_or_else(|e| panic!("{a}: {e}"));
             tokens.extend(action.icon());
         }
-        tokens.push("shift_locked");
+        tokens.extend(["shift_locked", "search"]);
         tokens.sort();
         tokens.dedup();
         let text = tokens.join("\n") + "\n";

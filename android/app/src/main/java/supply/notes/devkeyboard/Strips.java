@@ -42,6 +42,7 @@ final class Strips {
     private final LinearLayout tools, strip, slots, inlineViews, inlinePinned;
     private final HorizontalScrollView slotScroll, inlineScroll;
     private final IconButton chevron, mic, privateMark, datasetMark;
+    private final TextView wideLayout;
     /** What was just copied; in a password field, the password manager. */
     private final TextView offer, link;
     private final TextView notice;
@@ -68,6 +69,7 @@ final class Strips {
         tools.setOrientation(LinearLayout.HORIZONTAL);
         tools.setGravity(Gravity.CENTER_VERTICAL);
         HorizontalScrollView toolScroll = new HorizontalScrollView(ctx);
+        toolScroll.setFillViewport(true);
         toolScroll.setHorizontalScrollBarEnabled(false);
         // A fading edge shows there is more to scroll to.
         toolScroll.setHorizontalFadingEdgeEnabled(true);
@@ -76,6 +78,10 @@ final class Strips {
         toolbarRow = new LinearLayout(ctx);
         toolbarRow.setGravity(Gravity.CENTER_VERTICAL);
         toolbarRow.addView(toolScroll, new LinearLayout.LayoutParams(0, MATCH, 1));
+        wideLayout = Ui.action(ctx, "", 14, theme.accent, "", v -> host.switchWideLayout());
+        wideLayout.setSingleLine();
+        wideLayout.setCompoundDrawablePadding(dp(6));
+        toolbarRow.addView(wideLayout, WRAP, MATCH);
         // Tap: the typing-log controls, or resume a held pause. Hold: pause
         // for 15 minutes (the core's dataset_hold; haptic from the long click).
         datasetMark = new IconButton(ctx, "record", null, v -> {
@@ -239,6 +245,7 @@ final class Strips {
         notice.setBackgroundColor(t.background);
         notice.setTextColor(t.stripText);
         chevron.setTint(t.stripSecondary);
+        wideLayout.setTextColor(t.accent);
         privateMark.setTint(t.accent);
         datasetMark.setTint(t.accent);
         mic.setTint(t.stripText);
@@ -350,12 +357,20 @@ final class Strips {
         inlineScroll.setVisibility(showInline ? View.VISIBLE : View.GONE);
         inlinePinned.setVisibility(showInline ? View.VISIBLE : View.GONE);
         String dataset = status.optString("dataset", "off");
+        String layout = status.optString("wide_layout");
         JSONObject copy = status.optJSONObject("copied");
         boolean address = host.editorKind == 7 && !priv;
         String nextControlState = address + "/" + showInline + "/" + panelMode + "/" + voiceMode + "/" + priv + "/" + voice + "/"
-                + status.optBoolean("voice_available", false) + "/" + dataset + "/" + copy + "/" + managerLabel;
+                + status.optBoolean("voice_available", false) + "/" + dataset + "/" + copy + "/" + managerLabel + "/" + layout;
         if (nextControlState.equals(controlState)) return;
         controlState = nextControlState;
+        wideLayout.setVisibility(layout.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!layout.isEmpty()) {
+            boolean split = layout.equals("split");
+            wideLayout.setText(split ? "Full width" : "Split");
+            wideLayout.setContentDescription(split ? "Use full-width keyboard" : "Split keyboard for thumbs");
+            Ui.leading(wideLayout, split ? "keyboard" : "split_keyboard", theme.accent);
+        }
         // What was just copied (never in a password field), or there the
         // password manager, before the candidates; autofill chips replace it.
         String label = copy != null ? copy.optString("label") : managerLabel;
@@ -409,7 +424,8 @@ final class Strips {
     /** The toolbar row from the core's presentation (order, icons, spoken names, states). */
     private void renderTools() {
         JSONArray items = status.optJSONArray("toolbar");
-        String next = items == null ? "" : items.toString();
+        boolean split = status.optString("wide_layout").equals("split");
+        String next = items == null ? "" : split + "/" + items;
         if (next.equals(toolbarState)) return;
         toolbarState = next;
         tools.removeAllViews();
@@ -418,6 +434,9 @@ final class Strips {
             JSONObject it = items.optJSONObject(i);
             if (it == null) continue;
             String id = it.optString("id");
+            // Leave spare space at the hinge, keeping both groups within reach.
+            if (split && id.equals("language"))
+                tools.addView(new android.widget.Space(ctx), new LinearLayout.LayoutParams(0, 1, 1));
             if (id.equals("settings") && i > 0) {
                 View sep = new View(ctx);
                 sep.setBackgroundColor(theme.divider);

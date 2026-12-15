@@ -5,6 +5,21 @@ the same. Accents and shortcuts move with their letters, even when you
 split the keyboard. If you hide the number row, hold a top-row key for
 its digit.
 
+## Foldables and tablets
+
+On a wide display the keys split into two halves. Either thumb can reach
+Space, Shift and the middle letter on the bottom letter row (B on QWERTY).
+Tap **Full width** at the right of the toolbar for one continuous keyboard.
+Tap **Split** to go back. Both choices are also in **Layout → Wide screens**.
+
+The keyboard needs 600 dp of space across, even if it spans two apps. The
+cover screen stays full width when turned sideways. Folding the phone or
+switching layouts keeps the word you're typing and cancels held keys.
+
+Build 100 starts wide screens in split mode, including on upgrade. Earlier
+builds saved the same value for full width and the untouched default.
+If you prefer the old layout, choose **Full width** once.
+
 ## Symbol shortcuts
 
 1. Open **Symbol shortcuts** in **Layout**.

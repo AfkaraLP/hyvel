@@ -5,8 +5,26 @@ import android.view.inputmethod.EditorInfo;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
-/** Which fields are passwords or private: never recorded, learned from or read. */
+/** Android field capabilities and privacy requests. */
 public class EditorPolicyTest {
+    @Test public void wrappingSearchCanSubmitUnlessTheAppReservesEnter() {
+        EditorInfo info = new EditorInfo();
+        info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE;
+        info.imeOptions = EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_FULLSCREEN;
+        assertEquals(Integer.valueOf(EditorInfo.IME_ACTION_SEARCH), EditorPolicy.enterAction(info));
+        info.imeOptions |= EditorInfo.IME_FLAG_NO_ENTER_ACTION;
+        assertNull(EditorPolicy.enterAction(info));
+        info.imeOptions = EditorInfo.IME_ACTION_NONE;
+        assertNull(EditorPolicy.enterAction(info));
+        info.imeOptions = EditorInfo.IME_ACTION_UNSPECIFIED;
+        assertNull(EditorPolicy.enterAction(info));
+        info.actionLabel = "Find";
+        info.actionId = 381;
+        assertEquals(Integer.valueOf(381), EditorPolicy.enterAction(info));
+        info.imeOptions |= EditorInfo.IME_FLAG_NO_ENTER_ACTION;
+        assertNull(EditorPolicy.enterAction(info));
+    }
+
     private static EditorInfo omalauncherBridge() {
         // Pinned upstream KeyboardSink.onCreateInputConnection, not private
         // editor text or a screenshot-derived guess at Android flags.

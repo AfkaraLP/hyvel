@@ -105,6 +105,7 @@ pub fn snapshot(s: &Session) -> Snapshot {
             }
             let icon = if key.label.is_none() {
                 match &key.tap {
+                    Action::Enter if s.enter_searches() => Some("search"),
                     Action::Modifier(Modifier::Shift) if s.modifier_state(Modifier::Shift) == 2 => {
                         Some("shift_locked")
                     }
@@ -114,6 +115,7 @@ pub fn snapshot(s: &Session) -> Snapshot {
                 None
             };
             let mut a11y = match (&key.label, &key.tap) {
+                (_, Action::Enter) if icon == Some("search") => "Search".into(),
                 (_, Action::Text(_)) => label.clone(),
                 (_, tap) => tap.spoken(),
             };
