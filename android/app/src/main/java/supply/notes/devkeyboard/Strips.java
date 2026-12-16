@@ -68,6 +68,7 @@ final class Strips {
         tools.setOrientation(LinearLayout.HORIZONTAL);
         tools.setGravity(Gravity.CENTER_VERTICAL);
         HorizontalScrollView toolScroll = new HorizontalScrollView(ctx);
+        toolScroll.setFillViewport(true);
         toolScroll.setHorizontalScrollBarEnabled(false);
         // A fading edge shows there is more to scroll to.
         toolScroll.setHorizontalFadingEdgeEnabled(true);
@@ -409,7 +410,8 @@ final class Strips {
     /** The toolbar row from the core's presentation (order, icons, spoken names, states). */
     private void renderTools() {
         JSONArray items = status.optJSONArray("toolbar");
-        String next = items == null ? "" : items.toString();
+        boolean split = status.optBoolean("split");
+        String next = items == null ? "" : split + "/" + items;
         if (next.equals(toolbarState)) return;
         toolbarState = next;
         tools.removeAllViews();
@@ -418,6 +420,9 @@ final class Strips {
             JSONObject it = items.optJSONObject(i);
             if (it == null) continue;
             String id = it.optString("id");
+            // Leave spare space at the hinge, keeping both groups within reach.
+            if (split && id.equals("language"))
+                tools.addView(new android.widget.Space(ctx), new LinearLayout.LayoutParams(0, 1, 1));
             if (id.equals("settings") && i > 0) {
                 View sep = new View(ctx);
                 sep.setBackgroundColor(theme.divider);

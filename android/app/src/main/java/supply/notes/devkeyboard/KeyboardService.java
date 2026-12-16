@@ -239,24 +239,29 @@ public final class KeyboardService extends InputMethodService
         if (panels != null) panels.fieldChanged();
         emojiKeys.clear();
         retireInputActions();
+        boolean reused = restarting && info == currentEditor;
         currentEditor = info;
-        reportEditor(info, restarting, null);
+        reportEditor(info, restarting, reused);
         dictation.restore();
     }
 
-    /** Tell the core about `info` (also after a session reset). `now`: the editor as it is now (a replaced session); null: as the field opened. */
-    private void reportEditor(EditorInfo info, boolean restarting, EditorObservation now) {
+    private void reportEditor(EditorInfo info, boolean restarting, boolean current) {
         if (info == null) return;
         int kind = EditorPolicy.kind(info);
         boolean multiline = (info.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
-        int action = info.imeOptions & EditorInfo.IME_MASK_ACTION;
-        boolean enterAction = (info.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0
-                && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED;
+        boolean enterAction = EditorPolicy.enterAction(info) != null;
         boolean privateMode = EditorPolicy.privateMode(info);
-        boolean search = action == EditorInfo.IME_ACTION_SEARCH;
+        boolean search = EditorPolicy.search(info);
         editorKind = kind;
-        boolean current = now != null;
-        if (!current) {
+        EditorObservation now;
+        if (current) {
+            // Android can replay the original EditorInfo on a fold. The app
+            // still owns a composing span that the new session won't know.
+            InputConnection ic = getCurrentInputConnection();
+            if (ic != null) ic.finishComposingText();
+            now = EditorObservation.current(textEditor(), textEditor() ? readSurrounding() : null,
+                    lastSelStart, lastSelEnd);
+        } else {
             // Never mirror password text; raw editors have no text model.
             boolean read = textEditor() && info.initialSelStart >= 0;
             CharSequence b = read ? info.getInitialTextBeforeCursor(CONTEXT_CHARS, 0) : null;
@@ -273,6 +278,7 @@ public final class KeyboardService extends InputMethodService
         Diagnostics.record(DiagnosticLog.Event.EDITOR_FLAGS, info.inputType, info.imeOptions,
                 kind, privateMode ? 1 : 0);
         session("start_input", "kind", kind, "multiline", multiline, "enter_action", enterAction,
+                "custom_action", EditorPolicy.customAction(info),
                 "private", privateMode, "search", search, "sel_start", lastSelStart, "sel_end", lastSelEnd,
                 "before", before, "after", after, "restarting", restarting);
     }
@@ -534,15 +540,7 @@ public final class KeyboardService extends InputMethodService
         main.post(() -> {
             if (handle == 0) return;
             if (keyboard != null) keyboard.overlayChanged();
-            if (currentEditor != null) {
-                // The replaced session's composition is gone: settle the
-                // editor's, then adopt the editor as it is now (not the
-                // selection/text it had when the field opened).
-                InputConnection ic = getCurrentInputConnection();
-                if (ic != null) ic.finishComposingText();
-                reportEditor(currentEditor, false, EditorObservation.current(textEditor(),
-                        textEditor() ? readSurrounding() : null, lastSelStart, lastSelEnd));
-            }
+            if (currentEditor != null) reportEditor(currentEditor, false, true);
         });
     }
 
@@ -569,9 +567,23 @@ public final class KeyboardService extends InputMethodService
     /** The current InputConnection as the dispatcher's editor. */
     private final class Editor implements EffectDispatcher.Editor {
         InputConnection ic;
+        long field;
+        boolean submit;
 
-        @Override public void begin() { ic.beginBatchEdit(); }
-        @Override public void end() { ic.endBatchEdit(); }
+        @Override public void begin() {
+            field = fieldGeneration;
+            submit = false;
+            ic.beginBatchEdit();
+        }
+        @Override public void end() {
+            // Some editors apply finishComposingText only at the end of the batch.
+            InputConnection target = ic;
+            long owner = field;
+            Integer action = submit && owner == fieldGeneration ? EditorPolicy.enterAction(currentEditor) : null;
+            target.endBatchEdit();
+            if (action != null && owner == fieldGeneration && target == getCurrentInputConnection())
+                target.performEditorAction(action);
+        }
 
         @Override
         public boolean replaceBefore(String expect, String text) {
@@ -625,10 +637,7 @@ public final class KeyboardService extends InputMethodService
             });
         }
 
-        @Override public void editorAction() {
-            EditorInfo info = getCurrentInputEditorInfo();
-            ic.performEditorAction(info != null ? info.imeOptions & EditorInfo.IME_MASK_ACTION : EditorInfo.IME_ACTION_DONE);
-        }
+        @Override public void editorAction() { submit = true; }
     }
 
     /** A soft key's down and up; true when the editor took both. */

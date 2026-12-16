@@ -2,7 +2,7 @@
 //! width, keys that stay put across layers, the number row and the size
 //! setting (touches between or beside keys: `split.rs`, every Fold7 width).
 use crate::action::{Action, Modifier};
-use crate::config::Config;
+use crate::config::{Config, WideLayout};
 use crate::layout::{Bounds, GAP_DP, Mode, Rect, SIDE_DP, Screen, TOP_DP};
 use crate::session::Session;
 use crate::snapshot::snapshot;
@@ -178,7 +178,11 @@ fn switching_layers_keeps_every_thumb_control_in_place() {
         for numbers in [true, false] {
             let mut cfg = Config::default_config();
             cfg.number_row = numbers;
-            cfg.unfolded_split = split;
+            cfg.wide_layout = if split {
+                WideLayout::Split
+            } else {
+                WideLayout::Full
+            };
             // Reach each layer the way a user does: its switch keys, or the
             // toolbar's text-editing tool.
             let open = |tool: Option<&str>, path: &[Action]| {

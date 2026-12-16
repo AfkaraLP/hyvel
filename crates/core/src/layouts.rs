@@ -294,95 +294,46 @@ fn stock() -> Vec<(&'static str, Rows)> {
     ]
 }
 
-/// The same keys in two thumb halves: B, Shift and space on both; every
-/// layer shares base's bottom row (switch, slot, space, comma | period,
-/// space, Backspace, Enter) and the row above starts and ends with Shift or
-/// the layer's switch. The keypad keeps 1–9 on the right with 0 below.
-#[expect(
-    clippy::expect_used,
-    reason = "built-in data; every layer is resolved in tests"
-)]
+/// Split the arranged keyboard, keeping the same outer controls, punctuation
+/// and hold actions. Share the centre of odd letter rows (QWERTY G and V).
+/// Each half has room for four letters and a wide Shift or Backspace.
 fn split(layers: &mut [(&'static str, Rows)]) {
-    let stock: Vec<Rows> = layers.iter().map(|(_, rows)| rows.clone()).collect();
-    let find = |layer: usize, tap: &str, width: f32| {
-        let tap = Action::parse(tap).expect("built-in key");
-        stock[layer]
-            .iter()
-            .flatten()
-            .find(|k| k.tap == tap)
-            .expect("stock key")
-            .clone()
-            .w(width)
-    };
-    let bottom = |layer: usize, slot: &str, left: &str, right: &str| {
-        let switch = stock[layer][3][0].clone().w(1.0);
-        vec![
-            switch,
-            find(layer, slot, 1.0),
-            find(layer, "space", 3.0),
-            find(layer, left, 1.0),
-            find(layer, right, 1.0),
-            find(layer, "space", 3.0),
-            find(layer, "backspace", 1.0),
-            find(layer, "enter", 1.0),
-        ]
-    };
-    let mut quote = find(1, "'", 1.0);
-    quote.alts.push(Action::Text("ä".into()));
     let base = &mut layers[0].1;
-    base[1].push(quote);
-    base[2] = [
-        "shift", "z", "x", "c", "v", "b", "b", "n", "m", ",", ".", "shift",
-    ]
-    .map(|t| find(0, t, 1.0))
-    .into();
-    base[3] = bottom(0, "emoji", ",", ".");
-    for (_, rows) in &mut layers[1..4] {
-        let row = &mut rows[2];
-        row.retain(|k| k.tap != Action::Backspace);
-        for key in row.iter_mut() {
-            key.width = 1.0;
+    for row in &mut base[1..3] {
+        if row.len() % 2 == 1 {
+            let mid = row.len() / 2;
+            row.insert(mid, row[mid].clone());
         }
-        row.push(row[0].clone());
     }
-    layers[1].1[3] = bottom(1, "layer:num", ",", ".");
-    layers[2].1[3] = bottom(2, "<", ",", ".");
-    layers[3].1[3] = bottom(3, "emoji", "settings", "clipboard");
-    layers[4].1 = vec![
-        ["(", ")", "/", ":"].map(|t| k(t).w(3.0)).into(),
-        vec![
-            find(4, "+", 3.0),
-            find(4, "-", 3.0),
-            find(4, "1", 2.0),
-            find(4, "2", 2.0),
-            find(4, "3", 2.0),
-        ],
-        vec![
-            k("* / ( )").w(3.0),
-            k("/").w(3.0),
-            find(4, "4", 2.0),
-            find(4, "5", 2.0),
-            find(4, "6", 2.0),
-        ],
-        vec![
-            find(4, "layer:sym", 1.0),
-            find(4, "%", 2.5),
-            find(4, "=", 2.5),
-            find(4, "7", 2.0),
-            find(4, "8", 2.0),
-            find(4, "9", 2.0),
-        ],
-        vec![
-            find(4, "layer:base", 1.0),
-            find(4, "space", 4.0),
-            find(4, ",", 1.0),
-            find(4, ".", 1.0),
-            find(4, "space", 1.0),
-            find(4, "0", 2.0),
-            find(4, "backspace", 1.0),
-            find(4, "enter", 1.0),
-        ],
-    ];
+    // Dvorak has five letters per thumb between Shift and Backspace.
+    let lower = &mut base[2];
+    let end = lower.len() - 1;
+    for key in &mut lower[1..end] {
+        key.width = 8.0 / (end - 1) as f32;
+    }
+    for (_, rows) in &mut layers[..4] {
+        let space = rows[3].remove(3);
+        rows[3].splice(3..3, [space.clone().w(2.0), space.w(3.0)]);
+    }
+
+    // Keep 1–9 together on the right, with 0 centred below 2, 5 and 8.
+    let pad = &mut layers[4].1;
+    for key in &mut pad[0] {
+        key.width = 2.75;
+    }
+    for row in &mut pad[1..4] {
+        for digit in &mut row[1..4] {
+            digit.width = 4.0 / 3.0;
+        }
+    }
+    for (row, extra) in pad[1..3].iter_mut().zip(["(", ")"]) {
+        row[0].width = 2.75;
+        row.insert(1, k(extra).w(2.75));
+    }
+    let multiply = pad[4].remove(2);
+    pad[3].splice(1..1, [multiply.w(2.0), k("/").w(2.0)]);
+    let space = pad[4].remove(3);
+    pad[4].splice(2..3, [space.clone().w(3.0), space.w(1.0), digit(0).w(2.0)]);
 }
 
 pub const ARRANGEMENTS: [&str; 7] = [
@@ -391,7 +342,7 @@ pub const ARRANGEMENTS: [&str; 7] = [
 
 /// Move whole keys, including editing actions and accents. Keep the compact
 /// and split frames intact. Sources for the rows are in key-alternatives.md.
-fn arrange(rows: &mut Rows, name: &str, split: bool) {
+fn arrange(rows: &mut Rows, name: &str) {
     let order = match name {
         "qwertz" => ["qwertzuiop", "asdfghjkl", "yxcvbnm"],
         "azerty" => ["azertyuiop", "qsdfghjklm", "wxcvbn'"],
@@ -417,24 +368,14 @@ fn arrange(rows: &mut Rows, name: &str, split: bool) {
     };
     rows[0] = order[0].chars().map(key).collect();
     rows[1] = order[1].chars().map(key).collect();
-    if split && rows[1].len() == 9 {
-        rows[1].push(stock[1][9].clone());
-    }
     let mut bottom: Vec<_> = order[2].chars().map(key).collect();
-    if split {
-        bottom.insert(5, bottom[4].clone());
-    }
-    if !split && bottom.len() == 9 {
+    if bottom.len() == 9 {
         // Dvorak keeps Q and Z as taps. Preserve the width of Shift and Backspace.
         for key in &mut bottom {
             key.width = 7.0 / 9.0;
         }
     }
-    let end = if split && bottom.len() == 8 {
-        9
-    } else {
-        rows[2].len() - 1
-    };
+    let end = rows[2].len() - 1;
     rows[2].splice(1..end, bottom);
 }
 
@@ -512,10 +453,10 @@ pub fn layers(number_row: bool, split: bool) -> Vec<Layer> {
 pub fn configured(cfg: &crate::config::Config, split_halves: bool) -> Vec<Layer> {
     let number_row = cfg.number_row;
     let mut layers = stock();
+    arrange(&mut layers[0].1, &cfg.arrangement);
     if split_halves {
         split(&mut layers);
     }
-    arrange(&mut layers[0].1, &cfg.arrangement, split_halves);
     let digits = || DIGITS.iter().map(|d| k(d)).collect::<Vec<_>>();
     layers
         .into_iter()

@@ -579,7 +579,9 @@ public final class SettingsActivity extends Activity {
                 new Swatch(theme, theme, 0), v -> show(Page.THEME, 0)));
         slider(c, "keyboard_size", "Keyboard size", 0, SIZES.length - 1, 1, v -> SIZES[v]);
         toggle(c, "number_row", "Number row", "Digits above the letters");
-        toggle(c, "unfolded_split", "Split when unfolded", "Separate the keys into two thumb-sized halves");
+        Ui.switchRow(this, theme, c, "Split on wide screens",
+                "Keep keys near your thumbs when unfolded. The cover screen stays full width.",
+                settings.get("wide_layout").equals("split"), on -> set("wide_layout", on ? "split" : "full", false));
     }
 
     /**

@@ -84,6 +84,8 @@ final class UserSettings {
     }
 
     private String set(String key, Object value, JSONObject custom) {
+        // Another settings window can be open alongside this one.
+        reloadIfChanged();
         try {
             JSONObject next = new JSONObject(values.toString());
             int dot = key.indexOf('.');
@@ -98,6 +100,7 @@ final class UserSettings {
 
     /** Engine and consent change together. Never transfer local approval to a provider. */
     String setVoice(String engine, boolean accepted) {
+        reloadIfChanged();
         try {
             JSONObject next = new JSONObject(values.toString());
             next.getJSONObject("voice").put("engine", engine).put("enabled", false).put("consent_version", 0);

@@ -40,7 +40,9 @@ use hyvel_core::emoji::{EmojiCatalog, merge_recent};
 use hyvel_core::layout::{Bounds, Screen};
 use hyvel_core::predict::Prediction;
 use hyvel_core::predict::personal::{MAX_JSON_BYTES, VocabOp};
-use hyvel_core::session::{EditorKind, EditorProfile, Observed, Origin, Session, VoiceOutcome};
+use hyvel_core::session::{
+    EditorKind, EditorProfile, EnterAction, Observed, Origin, Session, VoiceOutcome,
+};
 use hyvel_core::snapshot::snapshot;
 use hyvel_core::text::Utf16;
 use hyvel_core::voice_api;
@@ -308,6 +310,8 @@ enum Command {
         kind: i32,
         multiline: bool,
         enter_action: bool,
+        #[serde(default)]
+        custom_action: bool,
         private: bool,
         search: bool,
         sel_start: i32,
@@ -504,6 +508,7 @@ impl Command {
                 kind,
                 multiline,
                 enter_action,
+                custom_action,
                 private,
                 search,
                 sel_start,
@@ -515,7 +520,13 @@ impl Command {
                 let profile = EditorProfile {
                     kind: EditorKind::from_code(kind),
                     multiline,
-                    enter_action,
+                    enter_action: if !enter_action {
+                        EnterAction::None
+                    } else if custom_action {
+                        EnterAction::Custom
+                    } else {
+                        EnterAction::Standard
+                    },
                     private,
                     search,
                 };
@@ -1130,13 +1141,13 @@ pub extern "system" fn Java_supply_notes_devkeyboard_NativeCore_motion(
     to_java(&mut env, &fx)
 }
 
-/// The keys' height for Android's smallest screen width and orientation,
-/// which choose the rows (hex's table).
+/// The keys' height for the incoming width and Android's screen profile.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_supply_notes_devkeyboard_NativeCore_measure(
     _: Env,
     _: JClass,
     h: jlong,
+    width_px: jint,
     smallest_width_dp: jint,
     landscape: jboolean,
     density: jfloat,
@@ -1148,7 +1159,7 @@ pub extern "system" fn Java_supply_notes_devkeyboard_NativeCore_measure(
                 smallest_width_dp: smallest_width_dp as f32,
                 landscape: landscape != 0,
             });
-            s.desired_height(density) as jint
+            s.height_for_width(width_px.max(0) as u32, density) as jint
         })
     })
 }
@@ -1569,7 +1580,7 @@ mod tests {
     const TEXT: EditorProfile = EditorProfile {
         kind: EditorKind::Text,
         multiline: true,
-        enter_action: false,
+        enter_action: EnterAction::None,
         private: false,
         search: false,
     };

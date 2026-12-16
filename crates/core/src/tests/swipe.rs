@@ -6,7 +6,7 @@ use crate::dataset::{Body, EditOp, Envelope, MotionAction, Outcome, RawSample, V
 use crate::effect::Effect;
 use crate::predict::LangMode;
 use crate::predict::personal::Personal;
-use crate::session::{EditorKind, EditorProfile};
+use crate::session::{EditorKind, EditorProfile, EnterAction};
 use crate::snapshot::snapshot;
 use crate::typing::swipe::SwipeQuery;
 use crate::typing::{KeyGrid, KeyPoint, UserWords};
@@ -368,6 +368,41 @@ fn a_tiny_path_or_a_layer_without_letters_decodes_nothing() {
     assert!(decode(&q, 3).is_empty());
 }
 
+#[test]
+fn a_swipe_can_start_on_either_copy_of_a_split_letter() {
+    for (word, right) in [
+        ("good", true),
+        ("game", true),
+        ("bag", true),
+        ("very", true),
+        ("great", false),
+        ("vast", false),
+    ] {
+        let mut s = S::with(Config {
+            secondary: String::new(),
+            ..Config::default()
+        });
+        let fx = s.h.s.set_bounds(crate::layout::Bounds {
+            width_px: 2250,
+            height_px: 660,
+            density: 2.5,
+        });
+        s.host(fx);
+        let mut keys = s.letters();
+        if right {
+            keys.reverse();
+        }
+        if matches!(word, "game" | "bag") {
+            // The stroke to/from A passes closer to the other G.
+            let g = keys.iter_mut().find(|k| k.ch == 'g').expect("split G");
+            g.y += g.h * 0.21;
+        }
+        let path = synth_swipe(&keys, word, 0.0, &mut s.noise);
+        s.slide(0, &path);
+        assert_eq!(s.text(), word, "right copy: {right}");
+    }
+}
+
 /// The words before a swipe choose between words whose paths are alike.
 #[test]
 fn the_word_before_chooses_between_alike_paths() {
@@ -724,7 +759,7 @@ fn passwords_and_disabled_swipe_never_swipe() {
         let profile = EditorProfile {
             kind,
             multiline: false,
-            enter_action: true,
+            enter_action: EnterAction::Standard,
             private: kind == EditorKind::Password,
             search: false,
         };

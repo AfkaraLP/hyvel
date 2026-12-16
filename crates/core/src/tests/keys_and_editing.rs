@@ -5,7 +5,7 @@ use crate::action::Modifier;
 use crate::config::Config;
 use crate::effect::Effect;
 use crate::layout::Bounds;
-use crate::session::{EditorKind, EditorProfile, Session};
+use crate::session::{EditorKind, EditorProfile, EnterAction, Session};
 use crate::snapshot::snapshot;
 use crate::text::Utf16;
 
@@ -136,11 +136,57 @@ fn backspace_edits_composition_then_deletes_graphemes() {
 }
 
 #[test]
+fn enter_follows_the_field_even_while_composing_or_after_moving_the_cursor() {
+    for (profile, expected) in [
+        (
+            EditorProfile {
+                search: true,
+                enter_action: EnterAction::Standard,
+                ..TEXT
+            },
+            Effect::EditorAction,
+        ),
+        (
+            EditorProfile {
+                search: true,
+                enter_action: EnterAction::Custom,
+                ..TEXT
+            },
+            Effect::EditorAction,
+        ),
+        (
+            EditorProfile {
+                multiline: false,
+                ..TEXT
+            },
+            key("enter", 0),
+        ),
+        (TEXT, commit("\n")),
+    ] {
+        let mut h = H::with(Config::default_config(), profile);
+        let label = if profile.search && profile.enter_action == EnterAction::Standard {
+            "Search"
+        } else {
+            "Enter"
+        };
+        h.tap("a");
+        assert_eq!(
+            edits(&h.tap(label)),
+            [Effect::FinishComposing, expected.clone()]
+        );
+        h.observe(Utf16(0), Utf16(0), None, Some("".into()), Some("a".into()));
+        assert_eq!(edits(&h.tap(label)), [expected]);
+        h.tap("Shift");
+        assert_eq!(edits(&h.tap("Enter")), [key("enter", 1)]);
+    }
+}
+
+#[test]
 fn raw_and_password_editors_never_compose() {
     let raw = EditorProfile {
         kind: EditorKind::Raw,
         multiline: false,
-        enter_action: false,
+        enter_action: EnterAction::None,
         private: false,
         search: false,
     };
@@ -151,7 +197,7 @@ fn raw_and_password_editors_never_compose() {
     let password = EditorProfile {
         kind: EditorKind::Password,
         multiline: false,
-        enter_action: true,
+        enter_action: EnterAction::Standard,
         private: true,
         ..TEXT
     };
@@ -241,8 +287,7 @@ fn resize_mid_gesture_cancels_and_drops_stale_touches() {
     );
     assert!(h.s.pointer_down(1, 10.0, 10.0, old_gen, 5000).is_empty());
     assert_eq!(h.s.stats.dropped_touches, 1);
-    // The new width is laid out: one full-width keyboard (split is a setting).
-    assert!(!snapshot(&h.s).split);
+    assert!(snapshot(&h.s).split);
 }
 
 #[test]

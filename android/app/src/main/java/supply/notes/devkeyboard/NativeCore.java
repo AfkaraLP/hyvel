@@ -14,7 +14,7 @@ import org.json.JSONObject;
  * happen on the main thread; compute, model loading and bodies on workers.
  */
 final class NativeCore {
-    static final int PROTOCOL_VERSION = 31;
+    static final int PROTOCOL_VERSION = 33;
 
     static {
         System.loadLibrary("keyboardcore");
@@ -97,7 +97,7 @@ final class NativeCore {
 
     // Drawing: the keys' height for the screen (smallest width, orientation),
     // the snapshot, pressed keys and hit-testing for accessibility.
-    static native int measure(long handle, int smallestWidthDp, boolean landscape, float density);
+    static native int measure(long handle, int widthPx, int smallestWidthDp, boolean landscape, float density);
     static native String snapshot(long handle);
     static native int[] pressedKeys(long handle);
     static native int keyAt(long handle, float x, float y);

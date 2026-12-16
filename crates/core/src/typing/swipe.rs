@@ -317,21 +317,29 @@ fn spelled(c: char) -> Vec<char> {
 struct Keys {
     x: Vec<f64>,
     y: Vec<f64>,
+    primary: Vec<usize>,
     first: Vec<i32>,
     second: Vec<i32>,
     codes_of_key: Vec<Vec<usize>>,
 }
 
 impl Keys {
-    fn new(model: &TypingModel, grid: &KeyGrid) -> Keys {
+    fn new(model: &TypingModel, grid: &KeyGrid, gesture: &Gesture) -> Keys {
         let mut letters: Vec<(char, f64, f64)> = grid
             .centres
             .iter()
             .filter(|(c, _)| *c != '\'')
             .map(|&(c, p)| (c, p.x / grid.pitch_x, p.y / grid.pitch_y))
             .collect();
-        letters.sort_by_key(|l| l.0);
-        letters.dedup_by_key(|l| l.0);
+        // The first copy of a split letter serves interior positions. Keep
+        // both centres for the endpoints, even if the path crosses the other.
+        let distance = |&(_, x, y): &(char, f64, f64)| {
+            distance_to_polyline(x, y, &gesture.raw_x, &gesture.raw_y)
+        };
+        letters.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| distance(a).total_cmp(&distance(b)))
+        });
         let index = |c: char| letters.iter().position(|l| l.0 == c);
         let alphabet = model.alphabet();
         let mut first = vec![MISSING; alphabet + 1];
@@ -362,6 +370,7 @@ impl Keys {
         Keys {
             x: letters.iter().map(|l| l.1).collect(),
             y: letters.iter().map(|l| l.2).collect(),
+            primary: letters.iter().filter_map(|l| index(l.0)).collect(),
             first,
             second,
             codes_of_key: by_key,
@@ -471,14 +480,14 @@ fn read_model(
     if grid.pitch_x <= 0.0 || grid.pitch_y <= 0.0 || path.len() < 2 || limit == 0 {
         return Vec::new();
     }
-    let keys = Keys::new(model, grid);
-    if keys.len() < 2 || keys.len() > 64 {
-        return Vec::new();
-    }
     let Some(g) = Gesture::of(path, times, grid.pitch_x, grid.pitch_y) else {
         return Vec::new();
     };
     if g.length < P.minimum_length {
+        return Vec::new();
+    }
+    let keys = Keys::new(model, grid, &g);
+    if keys.len() < 2 || keys.len() > 64 {
         return Vec::new();
     }
     let n_raw = g.raw_x.len();
@@ -492,17 +501,16 @@ fn read_model(
         .collect();
     let mut start_cost = vec![f64::INFINITY; keys.len()];
     let mut end_cost = vec![f64::INFINITY; keys.len()];
+    let mut start_at = [None; 64];
+    let mut end_at = [None; 64];
     let starts = nearest(&keys, start_x, start_y, P.start_radius, P.max_start_keys);
     for &(k, squared) in &starts {
+        start_at[keys.primary[k]].get_or_insert(k);
         start_cost[k] = P.cost(squared, P.start_sigma, P.start_stray_sigma);
     }
-    let mut end_mask = 0u64;
     for (k, squared) in nearest(&keys, end_x, end_y, P.end_radius, P.max_end_keys) {
+        end_at[keys.primary[k]].get_or_insert(k);
         end_cost[k] = P.cost(squared, P.end_sigma, P.end_stray_sigma);
-        end_mask |= 1 << k;
-    }
-    if starts.is_empty() || end_mask == 0 {
-        return Vec::new();
     }
 
     // 2. Words that start on a start key, end on an end key, keep near the
@@ -525,10 +533,13 @@ fn read_model(
             return;
         }
         let end_key = keys.last(word[j]);
-        if end_key < 0 || end_mask & (1 << end_key) == 0 {
+        if end_key < 0 {
             return;
         }
-        let (mut n, mut last, mut length, mut squares) = (0usize, -1i32, 0.0, 0.0);
+        let Some(end) = end_at[end_key as usize] else {
+            return;
+        };
+        let (mut n, mut last) = (0usize, -1i32);
         for &code in word {
             if keys.skips(code) {
                 continue;
@@ -545,18 +556,25 @@ fn read_model(
                 if n >= scratch.len() || near[ku] > P.near_radius {
                     return;
                 }
-                if last >= 0 {
-                    let l = last as usize;
-                    length += hypot(keys.x[l] - keys.x[ku], keys.y[l] - keys.y[ku]);
-                }
-                squares += near[ku] * near[ku];
                 scratch[n] = ku;
                 n += 1;
                 last = k;
             }
         }
-        if n < 2 || !start_cost[scratch[0]].is_finite() {
+        if n < 2 {
             return;
+        }
+        let Some(start) = start_at[scratch[0]] else {
+            return;
+        };
+        scratch[0] = start;
+        scratch[n - 1] = end;
+        let mut length = 0.0;
+        let mut squares = near[start] * near[start];
+        for pair in scratch[..n].windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            length += hypot(keys.x[a] - keys.x[b], keys.y[a] - keys.y[b]);
+            squares += near[b] * near[b];
         }
         let ratio = length / g.length;
         if !(P.min_length_ratio..=P.max_length_ratio).contains(&ratio) {
@@ -570,7 +588,11 @@ fn read_model(
     };
     let mut codes = [0usize; 64];
     for &(s, _) in &starts {
-        for &code in &keys.codes_of_key[s] {
+        let key = keys.primary[s];
+        if start_at[key] != Some(s) {
+            continue;
+        }
+        for &code in &keys.codes_of_key[key] {
             for i in model.starting_with(code) {
                 if model.never.blocks(i, swears, -1) || extras.indices.contains(&i) {
                     continue;

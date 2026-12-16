@@ -80,8 +80,8 @@ pub struct Config {
     pub delete_rate: u32,
     /// Digits above the letters.
     pub number_row: bool,
-    /// Two halves on a wide (unfolded) screen.
-    pub unfolded_split: bool,
+    /// What to use when the keyboard has room for two thumb halves.
+    pub wide_layout: WideLayout,
     /// An index into [`KEYBOARD_SIZES`]; 3 is the screen's normal size.
     pub keyboard_size: usize,
     /// One of [`THEMES`]; the host resolves it to colours.
@@ -91,6 +91,16 @@ pub struct Config {
     #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
     pub theme_custom: serde_json::Map<String, serde_json::Value>,
     pub voice: Voice,
+}
+
+/// Older settings always wrote `unfolded_split`, even when left at its
+/// old default. A new choice lets those installs get the new default too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WideLayout {
+    Full,
+    #[serde(other)]
+    Split,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,7 +140,7 @@ impl Default for Config {
             hold_ms: 300,
             delete_rate: 20,
             number_row: true,
-            unfolded_split: false,
+            wide_layout: WideLayout::Split,
             keyboard_size: 3,
             theme: "auto".into(),
             theme_custom: serde_json::Map::new(),
@@ -399,8 +409,9 @@ impl Config {
         flag("clipboard.history", &mut c.clipboard_history);
         flag("appearance.number_row", &mut c.number_row);
         text("appearance.theme", &mut c.theme);
-        // Only an explicit old split choice; the default is one full-width keyboard.
-        c.unfolded_split = get("appearance.mode").and_then(toml::Value::as_str) == Some("split");
+        if get("appearance.mode").and_then(toml::Value::as_str) == Some("compact") {
+            c.wide_layout = WideLayout::Full;
+        }
         c.haptics = match get("feedback.haptics") {
             Some(toml::Value::Integer(p)) => (*p).clamp(0, 100) as u32,
             Some(toml::Value::String(s)) if s == "off" => 0,
@@ -509,9 +520,8 @@ mod tests {
         "#;
         let c = Config::carry_over(old);
         assert_eq!(c.language, "sv");
-        assert!(
-            !c.autocorrect && c.swipe && c.clipboard_history && !c.number_row && !c.unfolded_split
-        );
+        assert!(!c.autocorrect && c.swipe && c.clipboard_history && !c.number_row);
+        assert_eq!(c.wide_layout, WideLayout::Full);
         assert_eq!(
             (c.theme.as_str(), c.haptics, c.keyboard_size),
             ("dark", 70, 3)

@@ -182,14 +182,14 @@ final class KeyboardView extends View {
     }
 
     /** The rows follow the screen's smallest width and orientation (hex's table, in Rust). */
-    private int naturalHeight() {
+    private int naturalHeight(int width) {
         android.content.res.Configuration c = getResources().getConfiguration();
-        return NativeCore.measure(host.handle(), c.smallestScreenWidthDp,
+        return NativeCore.measure(host.handle(), width, c.smallestScreenWidthDp,
                 c.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE, density);
     }
 
-    private int desiredHeight() {
-        naturalHeight = naturalHeight();
+    private int desiredHeight(int width) {
+        naturalHeight = naturalHeight(width);
         return heightLimit > 0 ? Math.min(naturalHeight, Math.min(heightLimit, measuredHeightLimit)) : naturalHeight;
     }
 
@@ -197,7 +197,7 @@ final class KeyboardView extends View {
     JSONObject presentation() { return presentation; }
     /** The keys' natural height, also before the first measure (a panel can open before the keys are shown). */
     int panelKeyHeight() {
-        if (naturalHeight <= 0 && host.handle() != 0) naturalHeight = naturalHeight();
+        if (naturalHeight <= 0 && host.handle() != 0) naturalHeight = naturalHeight(getMeasuredWidth());
         return naturalHeight > 0 ? naturalHeight : getHeight();
     }
 
@@ -208,7 +208,8 @@ final class KeyboardView extends View {
         // the panel's explicit height limit still describes the old bounds.
         measuredHeightLimit = heightLimit > 0 && MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED
                 ? MeasureSpec.getSize(heightSpec) : Integer.MAX_VALUE;
-        setMeasuredDimension(MeasureSpec.getSize(widthSpec), desiredHeight());
+        int width = MeasureSpec.getSize(widthSpec);
+        setMeasuredDimension(width, desiredHeight(width));
     }
 
     @Override
@@ -216,10 +217,6 @@ final class KeyboardView extends View {
         Log.i(TAG, "bounds " + w + "x" + h + " (was " + oldw + "x" + oldh + ")");
         lift.reset();
         bounds(w, h);
-        // The width can select another display mode with its own layout
-        // (another row count): measure again for its height. Converges: the
-        // mode depends on the width only.
-        if (desiredHeight() != h) post(this::requestLayout);
     }
 
     /** The space above changed (toolbar shown or hidden): tell the core. */
@@ -273,9 +270,8 @@ final class KeyboardView extends View {
                 announceForAccessibility(layerName(newLayer));
             }
             layer = newLayer;
-            // A display mode with its own layout (e.g. the one-handed toggle)
-            // may need another height.
-            if (getHeight() > 0 && desiredHeight() != getHeight()) {
+            // A layout switch while typing can change the row height.
+            if (getHeight() > 0 && desiredHeight(getWidth()) != getHeight()) {
                 post(this::requestLayout);
             }
             readPopup(s.optJSONObject("popup"));

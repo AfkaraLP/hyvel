@@ -24,8 +24,9 @@ and storage.
 
 - Open **Layout** and choose QWERTY, QWERTZ, AZERTY, QWERTY with Ñ,
   Colemak, Workman or Dvorak. Changing the layout keeps your languages.
-  On a foldable, **Split when unfolded** moves the keys closer to your
-  thumbs and keeps the cover keyboard full width.
+- Unfold your phone to type with both thumbs. For one continuous keyboard,
+  turn off **Split on wide screens** in **Layout**. The cover screen stays
+  full width.
 - Under **Layout**, open [Symbol shortcuts](docs/key-alternatives.md#symbol-shortcuts)
   to put `=>` on a long press of Q. You can also replace a key on either
   symbol page. Hold the new key to type the original symbol.

@@ -1142,35 +1142,25 @@ impl Session {
         }
     }
 
-    #[expect(
-        clippy::unwrap_used,
-        reason = "The raw-editor branch is entered only with an active editor, which committing preserves"
-    )]
     pub(super) fn enter(&mut self, meta: u32, fx: &mut Vec<Effect>) {
+        // Finish the word as typed before the app can search, send or move focus.
+        self.commit_composed("", false, fx);
         let Some(ed) = &self.editor else {
             fx.push(Effect::key(NamedKey::Enter, meta));
             return;
         };
-        let submits = ed.profile.enter_action && !ed.profile.multiline && meta == 0;
-        let key =
-            !submits && (ed.profile.kind == EditorKind::Raw || meta != 0 || ed.before.is_none());
-        if ed.composing.is_some() {
-            // Enter never corrects: a new line, an action (search, send, go)
-            // or a key the app handles takes the word as typed.
-            self.commit_composed("", false, fx);
-        }
-        if self.editor.is_none() {
-            return;
-        }
-        if submits {
+        // A field may wrap and still request an Enter action. Android has
+        // already excluded actions marked NO_ENTER_ACTION.
+        if ed.profile.enter_action != super::EnterAction::None && meta == 0 {
             fx.push(Effect::EditorAction);
             self.ds_edit(crate::dataset::EditOp::EditorAction);
-            let ed = self.editor.as_mut().unwrap();
-            ed.cursor_relocated = false;
-            ed.key_edit_pending = true;
-            ed.expected.clear();
-            self.edit.clear_history();
-        } else if key {
+            self.after_key(false);
+            self.push_status(fx);
+        } else if !ed.profile.multiline
+            || ed.profile.kind == EditorKind::Raw
+            || meta != 0
+            || ed.before.is_none()
+        {
             self.key_event(NamedKey::Enter, meta, fx);
         } else {
             self.insert("\n", Origin::Typing, fx);
