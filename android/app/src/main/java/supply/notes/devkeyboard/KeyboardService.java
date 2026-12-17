@@ -24,6 +24,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -47,6 +48,8 @@ public final class KeyboardService extends InputMethodService
     private long handle;
     private ConfigStore store;
     private String settingsJson;
+    SpeechModel localModel;
+    boolean voiceEnabled;
     private long configVersion = -1;
     private Haptics tactile;
     private String themePref = "auto";
@@ -119,6 +122,18 @@ public final class KeyboardService extends InputMethodService
     private long startViewAt = -1;
     private long drawsAtShow;
 
+    // The IME and Settings share the main thread. Retire active tickets at the
+    // consent change, even if the input view is hidden until after a reply.
+    private static WeakReference<KeyboardService> running = new WeakReference<>(null);
+
+    static void voiceSettingsChanged(android.content.Context app) {
+        KeyboardService service = running.get();
+        if (service != null) {
+            service.reloadConfig();
+            service.dictation.retireRecovery();
+        } else VoiceRecoveryFiles.afterDiscard(app, null);
+    }
+
     @Override
     public void onCreate() {
         long t0 = SystemClock.uptimeMillis();
@@ -150,11 +165,13 @@ public final class KeyboardService extends InputMethodService
         Log.i("HyvelPerf", "startup lib_ms=" + (tLib - t0) + " config_ms=" + (tCfg - tLib) + " session_ms=" + (tSession - tCfg));
         Log.i("HyvelPerf", "startup service_create_ms=" + (SystemClock.uptimeMillis() - t0)
                 + " since_process_start_ms=" + (SystemClock.uptimeMillis() - Process.getStartUptimeMillis()));
+        running = new WeakReference<>(this);
         Diagnostics.record(DiagnosticLog.Event.SERVICE_CREATED, SystemClock.uptimeMillis() - t0);
     }
 
     @Override
     public void onDestroy() {
+        if (running.get() == this) running.clear();
         retireInputActions();
         if (panels != null) panels.dispose();
         timers.clear();
@@ -290,7 +307,7 @@ public final class KeyboardService extends InputMethodService
         syncPanelBack(panelOpen());
         startViewAt = SystemClock.uptimeMillis();
         if (keyboard != null) keyboard.resetAccessibilityContext();
-        maybeReloadConfig();
+        if (store.version() != configVersion) reloadConfig();
         drawsAtShow = KeyboardView.drawCount;
         Diagnostics.record(DiagnosticLog.Event.VIEW_SHOWN);
         if (keyboard != null) {
@@ -390,12 +407,10 @@ public final class KeyboardService extends InputMethodService
                 st.getSelectionEnd());
     }
 
-    private void maybeReloadConfig() {
-        long v = store.version();
-        if (v == configVersion) return;
+    private void reloadConfig() {
         // Retire local search and displayed clipboard history before reloading.
         if (panels != null) panels.fieldChanged();
-        configVersion = v;
+        configVersion = store.version();
         settingsJson = settings(store.read());
         readSettings(settingsJson);
         session("set_config", "settings", settingsJson);
@@ -414,6 +429,9 @@ public final class KeyboardService extends InputMethodService
         try {
             JSONObject s = new JSONObject(json);
             swipeTyping = s.optBoolean("swipe", true);
+            JSONObject voice = s.optJSONObject("voice");
+            voiceEnabled = voice != null && voice.optBoolean("enabled");
+            localModel = voiceEnabled ? SpeechModel.find(voice.optString("engine")) : null;
             setThemePref(s.optString("theme", "auto"), s.optJSONObject("theme_custom"));
         } catch (JSONException e) {
             Log.w(TAG, "settings", e);

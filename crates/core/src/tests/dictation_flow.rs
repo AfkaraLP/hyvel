@@ -623,6 +623,46 @@ fn a_cancel_at_any_point_a_private_field_and_withdrawn_consent_never_upload() {
 }
 
 #[test]
+fn disabled_voice_ignores_an_old_recovery_read() {
+    let mut h = voice(false);
+    let t = dictate(&mut h);
+    answer(&mut h.s, t, text("private test phrase"));
+    let snapshot = h.s.voice_snapshot().unwrap();
+    let saved = h.s.voice_transcripts();
+    let mut reopened = voice(false);
+    let cfg = reopened.s.config().clone().with_voice_consent(false);
+    reopened.s.set_config(cfg);
+    reopened.s.voice_transcripts_restore(&saved);
+    no_external_work(&reopened.s.voice_restore(&snapshot));
+    assert!(reopened.s.voice_snapshot().is_none());
+    assert_eq!(reopened.s.voice_transcripts(), "[]");
+    assert!(panel(&mut reopened).recent.is_empty());
+}
+
+#[test]
+fn switching_off_cloud_retires_transcription_and_pending_cleanup() {
+    for offline in [false, true] {
+        for saved_next in [false, true] {
+            let mut h = voice(true);
+            let t = dictate(&mut h);
+            let (pending, outcome) = if saved_next {
+                let fx = h.s.voice_result(t, text("Original words"));
+                (saving(&fx).unwrap(), VoiceOutcome::Saved)
+            } else {
+                (t, text("Late words"))
+            };
+            let mut cfg = h.s.config().clone();
+            if offline {
+                cfg.voice.engine = "tiny".into();
+            }
+            let fx = h.s.set_config(cfg.with_voice_consent(offline));
+            assert!(fx.contains(&Effect::VoiceCancel { ticket: pending }));
+            assert!(h.s.voice_result(pending, outcome).is_empty());
+        }
+    }
+}
+
+#[test]
 fn a_failed_skipped_timed_out_or_late_cleanup_keeps_the_saved_original() {
     for how in ["failed", "skipped", "timed out"] {
         // Frozen at the start: a later settings change does not apply.

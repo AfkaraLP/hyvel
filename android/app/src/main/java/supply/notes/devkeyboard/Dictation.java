@@ -45,7 +45,8 @@ final class Dictation {
 
     /** Read from disk, waiting for a field to be restored into. */
     private VoiceRecoveryFiles.Draft pending;
-    private boolean loaded, unreadable;
+    private boolean loaded, unreadable, recentLoaded, retryDiscard;
+    private long recoveryGeneration;
     /** The recording the core asked for (0: none) and its capture once the microphone may open. */
     private long recording;
     private VoiceRecorder.Take take;
@@ -69,20 +70,31 @@ final class Dictation {
      * a safe field opens). Nothing is saved before this finished.
      */
     private void reload() {
-        VoiceRecoveryFiles.IO.execute(() -> {
+        long generation = ++recoveryGeneration;
+        pending = null;
+        unreadable = false;
+        loaded = false;
+        retryDiscard = false;
+        boolean enabled = svc.voiceEnabled, readRecent = enabled && !recentLoaded;
+        VoiceRecoveryFiles.afterDiscard(svc, ok -> {
             VoiceRecoveryFiles.Draft draft = null;
             String list = "[]";
             boolean bad = false;
-            try { list = files.transcripts(); }
+            if (ok && readRecent) try { list = files.transcripts(); }
             catch (IOException e) { notice("Saved dictations couldn't be read; they were set aside"); }
-            try { draft = files.load(System.currentTimeMillis()); }
+            if (ok && enabled) try { draft = files.load(System.currentTimeMillis()); }
             catch (IOException e) { bad = true; }
             VoiceRecoveryFiles.Draft found = draft;
             String transcripts = list;
             boolean failed = bad;
             main.post(() -> {
-                if (svc.handle() == 0) return;
-                svc.session("voice_transcripts", "saved", transcripts);
+                if (svc.handle() == 0 || generation != recoveryGeneration) return;
+                retryDiscard = !ok;
+                if (!ok) return;
+                if (readRecent) {
+                    svc.session("voice_transcripts", "saved", transcripts);
+                    recentLoaded = true;
+                }
                 loaded = true;
                 unreadable = failed;
                 pending = found;
@@ -106,7 +118,16 @@ final class Dictation {
         draftId = null;
         saved = "";
         client.cancelAll();
-        loaded = false;
+        recentLoaded = false;
+        reload();
+    }
+
+    /** No pending or in-flight journal read may outlive the consent change.
+     * If startup was interrupted, read the retained transcripts after cleanup. */
+    void retireRecovery() {
+        draftId = null;
+        saved = "";
+        if (!svc.voiceEnabled) recentLoaded = false;
         reload();
     }
 
@@ -173,7 +194,16 @@ final class Dictation {
      */
     boolean mayStart() {
         boolean idle = svc.lastStatus == null || svc.lastStatus.optString("voice", "idle").equals("idle");
-        if (!idle || loaded && !unreadable) return true;
+        if (retryDiscard) reload();
+        // When voice is off this button opens Settings, even during recovery.
+        if (!svc.voiceEnabled || !idle) return true;
+        if (loaded && !unreadable) {
+            SpeechModel model = svc.localModel;
+            if (model == null || model.usable(svc.getNoBackupFilesDir())) return true;
+            svc.notice(model.available() ? "Set up " + model.label() + " in Dictation" : "Choose another model for this device");
+            svc.openSettings("voice");
+            return false;
+        }
         if (!loaded) svc.notice("Loading unfinished dictation; try again in a moment");
         else if (svc.panels != null) svc.panels.showUnreadable();
         return false;
@@ -347,7 +377,7 @@ final class Dictation {
     /** Native bodies and parsing, the Keystore's key, and the result back on the main thread. */
     private final class Natives implements VoiceClient.Env {
         @Override public String local(VoiceClient.Call call, String engine, String language, short[] audio) {
-            return SpeechModel.transcribe(call, svc.getAssets(), svc.getNoBackupFilesDir(), engine, language, audio);
+            return SpeechModel.transcribe(svc.getApplicationContext(), call, engine, language, audio);
         }
 
         @Override public String url(String settings, boolean cleanup) {
