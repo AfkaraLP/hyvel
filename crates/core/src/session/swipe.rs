@@ -285,7 +285,9 @@ impl Session {
             },
             at,
             gesture,
-            shift: self.mod_active(Modifier::Shift),
+            shift: self.shift_letters()
+                || (self.edit.sentence_shift == super::editing::SentenceShift::AfterMark
+                    && self.swipe_needs_space()),
             caps: self.mod_locked(Modifier::Shift),
         });
         fx.push(Effect::Swipe { request });
@@ -469,7 +471,7 @@ impl Session {
         ed.sel_start = start + Utf16::of(&word);
         ed.sel_end = ed.sel_start;
         let instance = ed.instance;
-        self.push_expected();
+        self.push_expected(fx);
         fx.push(Effect::SetComposing { text: word.clone() });
         self.ds_compose(&word, &word, None, false, decoded);
         self.dataset.end_cause();
@@ -543,7 +545,7 @@ impl Session {
         fx.push(Effect::CommitText {
             text: String::new(),
         });
-        self.push_expected();
+        self.push_expected(fx);
         self.ds_compose_delete(Some(&w.text), "");
         self.edit.invalidate_prediction();
         self.set_candidates(Vec::new(), None, fx);

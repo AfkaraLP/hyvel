@@ -480,6 +480,19 @@ impl TypingWord {
             let yours = self.yours(self.user.text(i));
             return Some(yours).filter(|s| *s != self.token);
         }
+        // An apostrophe chosen from the hold menu makes the word literal.
+        // Keep that exact mark but still capitalise the English pronoun.
+        if self.token.starts_with('i') && self.token.contains(['\'', '’']) {
+            let word = lookup(&self.token);
+            if matches!(
+                word.as_str(),
+                "i'm" | "i've" | "i'll" | "i'd" | "i'd've" | "i'll've"
+            ) && self.english(&word, self.previous_text.as_deref()).is_some()
+                && !self.blocked(&self.token)
+            {
+                return Some(english::capitalize_first(&self.token));
+            }
+        }
         if self.literal_only || self.blocked(&self.token) {
             return None;
         }
@@ -1174,24 +1187,49 @@ pub fn ends_word(c: char) -> bool {
 /// Whether the next word starts a sentence: the start, a new line, or
 /// . ! ? (and closing quotes or brackets) and a space.
 pub fn starts_sentence(before: &str) -> bool {
-    let Some(last) = before.chars().last() else {
-        return true;
-    };
-    if last == '\n' {
-        return true;
-    }
-    if !last.is_whitespace() {
-        return false;
-    }
+    (before.is_empty() || before.ends_with(char::is_whitespace)) && sentence_break(before, None)
+}
+
+/// A swipe can supply the trailing space itself. Automatic Shift also
+/// distinguishes an English abbreviation from the end of a sentence.
+pub(crate) fn sentence_break(before: &str, mode: Option<crate::predict::LangMode>) -> bool {
     let rest = before.trim_end_matches(|c: char| c.is_whitespace() && c != '\n');
-    let Some(written) = rest.chars().last() else {
-        return true;
-    };
-    if written == '\n' {
+    if rest.is_empty() || rest.ends_with('\n') {
         return true;
     }
-    let rest = rest.trim_end_matches(|c: char| "\"')]\u{201D}\u{2019}".contains(c));
-    rest.chars().last().is_some_and(|c| ".!?".contains(c))
+    // French guillemets can have a non-breaking space just inside the quote.
+    let rest = rest
+        .trim_end_matches(|c: char| "\"')]}”’»›".contains(c) || (c.is_whitespace() && c != '\n'));
+    if let Some(prefix) = rest.strip_suffix('.')
+        && mode.and_then(super::regional::English::for_mode).is_some()
+    {
+        let word = prefix
+            .rsplit(char::is_whitespace)
+            .next()
+            .unwrap_or("")
+            .trim_start_matches(|c: char| !c.is_alphabetic());
+        // Only a number on this line makes "ms" a duration (250 ms or 250ms).
+        if word.eq_ignore_ascii_case("ms")
+            && prefix[..prefix.len() - word.len()]
+                .trim_end_matches(|c: char| {
+                    c.is_whitespace()
+                        && !matches!(c, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
+                })
+                .ends_with(char::is_numeric)
+        {
+            return true;
+        }
+        // Only abbreviations that introduce what comes next. The broader
+        // spelling protection list also includes sentence endings like etc.
+        const CONTINUES: &[&str] = &[
+            "vs", "e.g", "eg", "i.e", "ie", "cf", "fig", "approx", "pp", "vol", "mr", "mrs", "ms",
+            "mx", "dr", "prof", "rev", "hon", "sgt", "capt", "lt", "col", "gen",
+        ];
+        if CONTINUES.iter().any(|a| word.eq_ignore_ascii_case(a)) {
+            return false;
+        }
+    }
+    rest.ends_with(['.', '!', '?'])
 }
 
 /// The word before the cursor, lowercase.

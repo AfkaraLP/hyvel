@@ -49,6 +49,8 @@ impl Field {
                 ' ' => self.e.key("space"),
                 '\n' => self.e.key("enter"),
                 '\'' => self.e.alt("c", "'"),
+                '"' => self.e.alt("x", "\""),
+                '’' => self.e.key_toolbar("’"),
                 _ => self.e.key(&c.to_string()),
             };
             out.extend(self.host(fx));
@@ -76,6 +78,240 @@ fn caps_lock(f: &mut Field) {
     f.e.key("shift");
     f.e.key("shift");
     assert_eq!(f.e.s.modifier_state(Modifier::Shift), 2);
+}
+
+fn styled(style: &str, profile: EditorProfile) -> Field {
+    let cfg = Config::parse(&format!(r#"{{"language":"en","writing_style":"{style}"}}"#)).unwrap();
+    Field {
+        e: E::with(cfg, profile),
+        doc: Doc::default(),
+    }
+}
+
+#[test]
+fn writing_style_keeps_english_contractions_and_manual_case() {
+    for (style, starter, expected) in [
+        ("standard", "The", "hello. I don't think I'm late. yes "),
+        ("casual", "the", "hello  I don't think I'm late. yes "),
+        ("sentences", "The", "Hello. I don't think I'm late. Yes "),
+    ] {
+        let mut f = styled(style, TEXT);
+        assert_eq!(f.e.strip(), ["I", starter, "I'm"], "{style}");
+        f.type_keys("hello  i dont think im late. yes ");
+        assert_eq!(f.text(), expected, "{style}");
+        f.e.key("Shift");
+        f.type_keys("tom");
+        assert_eq!(f.text(), format!("{expected}Tom"));
+    }
+}
+
+#[test]
+fn writing_style_casual_preserves_english_and_swedish_in_auto() {
+    let mut f = styled("casual", TEXT);
+    let cfg = Config::parse(r#"{"writing_style":"casual","word_packs":["infra"]}"#).unwrap();
+    let fx = f.e.s.set_config(cfg);
+    f.e.pump(fx);
+    f.type_keys("i dont know. i'm here. ");
+    assert_eq!(f.text(), "I don't know. I'm here. ");
+    for (keys, spelling) in [("k3", "k3s"), ("talo", "Talos")] {
+        f.type_keys(keys);
+        let fx = f.e.pick(spelling);
+        f.host(fx);
+    }
+    f.type_keys("jag bor i en liten stad ");
+    assert!(
+        f.text().ends_with("k3s Talos jag bor i en liten stad "),
+        "{}",
+        f.text()
+    );
+}
+
+#[test]
+fn writing_style_keeps_the_chosen_apostrophe_and_respects_undo_and_auto_correct() {
+    let mut f = styled("casual", TEXT);
+    f.type_keys("i’m i’ve i’ll i’d ");
+    assert_eq!(f.text(), "I’m I’ve I’ll I’d ");
+    f.backspace();
+    assert!(f.text().ends_with("i’d "));
+    let cfg =
+        Config::parse(r#"{"language":"en","writing_style":"casual","autocorrect":false}"#).unwrap();
+    let fx = f.e.s.set_config(cfg);
+    f.e.pump(fx);
+    f.type_keys("i'm here ");
+    assert!(f.text().ends_with("i'm here "));
+}
+
+#[test]
+fn writing_style_retires_an_old_strip_and_uses_shift_once_on_a_pick() {
+    let mut f = styled("sentences", TEXT);
+    f.e.worker = false;
+    f.e.new_field();
+    let old = f.e.queued.pop().unwrap();
+    let reply = f.e.compute(old).unwrap();
+    let cfg = Config::parse(r#"{"language":"en","writing_style":"casual"}"#).unwrap();
+    f.e.worker = true;
+    let fx = f.e.s.set_config(cfg);
+    f.e.pump(fx);
+    let fx = f.e.s.suggestion_result(old, reply);
+    f.e.pump(fx);
+    assert!(f.e.strip().contains(&"the".into()));
+    f.e.key("Shift");
+    let fx = f.e.pick("The");
+    f.host(fx);
+    f.type_keys("end");
+    assert_eq!(f.text(), "The end");
+}
+
+#[test]
+fn writing_style_sentence_shift_follows_the_cursor_and_yields_to_the_typist() {
+    let mut f = styled("sentences", TEXT);
+    f.e.key("Shift");
+    assert!(f.e.strip().contains(&"the".into()));
+    f.type_keys("name. ");
+    assert!(f.e.strip().contains(&"The".into()));
+    f.type_keys("t");
+    f.backspace();
+    f.type_keys("there\nnext, test. 1");
+    assert_eq!(f.text(), "name. There\nNext, test. 1");
+
+    let mut f = styled("sentences", TEXT);
+    caps_lock(&mut f);
+    f.type_keys("abc1");
+    assert_eq!(f.text(), "ABC1");
+}
+
+#[test]
+fn writing_style_follows_known_context_and_the_shown_accent_keys() {
+    use crate::text::Utf16;
+    let mut f = styled("sentences", TEXT);
+    let fx = f.e.alt("e", "É");
+    f.host(fx);
+    assert_eq!(f.text(), "É");
+    let at = Utf16(8);
+    for (before, after, key) in [
+        (None, "", "a"),
+        (Some("really? "), "text", "a"),
+        (Some("really? "), "", "A"),
+        (Some("I said.\u{201d} "), "", "A"),
+        (Some("« Bonjour. » "), "", "A"),
+        (Some("« Bonjour\u{a0}!\u{a0}» "), "", "A"),
+        (Some("« Bonjour » "), "", "a"),
+        (Some("hello, "), "", "a"),
+        (Some("hello. ¿"), "", "A"),
+    ] {
+        f.e.s.update_selection(at, at, None);
+        f.e.s
+            .provide_context(at, at, before.map(str::to_owned), Some(after.into()));
+        assert!(
+            super::snapshot(&f.e.s).keys.iter().any(|k| k.label == key),
+            "{before:?} {after}"
+        );
+    }
+}
+
+#[test]
+fn writing_style_keeps_a_lowercase_choice_when_only_the_language_changes() {
+    for globe in [true, false] {
+        let mut f = styled("sentences", TEXT);
+        let mut cfg = f.e.s.config().clone();
+        cfg.language = "auto".into();
+        let fx = f.e.s.set_config(cfg.clone());
+        f.host(fx);
+        f.e.key("Shift");
+        let fx = if globe {
+            f.e.s.toolbar_action("language", f.e.t + 1)
+        } else {
+            cfg.language = "en".into();
+            f.e.s.set_config(cfg)
+        };
+        f.host(fx);
+        assert!(f.e.strip().contains(&"the".into()));
+        f.type_keys("a. next");
+        assert_eq!(f.text(), "a. Next");
+    }
+}
+
+#[test]
+fn writing_style_respects_an_overridden_initial_across_opening_quotes() {
+    let mut f = styled("sentences", TEXT);
+    f.type_keys("hello. ");
+    f.e.key("Shift");
+    f.type_keys("\"world. next. ");
+    f.e.key("Shift");
+    f.type_keys(" world\nagain");
+    assert_eq!(f.text(), "Hello. \"world. Next.  world\nAgain");
+    f.type_keys(". \n");
+    f.e.key("Shift");
+    f.backspace();
+    f.type_keys("world");
+    assert_eq!(f.text(), "Hello. \"world. Next.  world\nAgain. World");
+}
+
+#[test]
+fn writing_style_keeps_abbreviations_and_suggestions_in_sync() {
+    let mut f = styled("sentences", TEXT);
+    f.type_keys("cats vs. ");
+    assert!(f.e.strip().contains(&"the".into()));
+    f.type_keys("dogs. no. thanks. bring pens, paper, etc. ");
+    assert!(f.e.strip().contains(&"The".into()));
+    f.type_keys("please");
+    assert_eq!(
+        f.text(),
+        "Cats vs. dogs. No. Thanks. Bring pens, paper, etc. Please"
+    );
+    f.type_keys(". mr. and ");
+    f.e.key("Shift");
+    f.type_keys("mrs. ");
+    f.e.key("Shift");
+    f.type_keys("smith");
+    assert!(f.text().ends_with("Mr. and Mrs. Smith"), "{}", f.text());
+}
+
+#[test]
+fn writing_style_distinguishes_a_title_from_milliseconds() {
+    let mut f = styled("sentences", TEXT);
+    f.type_keys("interview 2\nms. ");
+    assert!(f.e.strip().contains(&"the".into()));
+    f.e.key("Shift");
+    f.type_keys("smith. the request took 250 ms. ");
+    assert!(f.e.strip().contains(&"The".into()));
+    f.type_keys("try again");
+    assert_eq!(
+        f.text(),
+        "Interview 2\nMs. Smith. The request took 250 ms. Try again"
+    );
+}
+
+#[test]
+fn writing_style_capitalizes_predictions_from_the_symbol_layer() {
+    let mut f = styled("sentences", TEXT);
+    f.type_keys("hello");
+    for key in ["?123", "!", "space", "ABC"] {
+        let fx = f.e.key(key);
+        f.host(fx);
+    }
+    let fx = f.e.pick("The");
+    f.host(fx);
+    assert_eq!(f.text(), "Hello! The ");
+}
+
+#[test]
+fn writing_style_sentence_shift_leaves_literal_fields_alone() {
+    use EditorKind::{Address, Email, EmojiSearch, Password, Raw, Text, Uri, Url};
+    for kind in [Text, Address, Email, Url, Password, Raw, EmojiSearch, Uri] {
+        let search = kind == Text;
+        let mut f = styled(
+            "sentences",
+            EditorProfile {
+                kind,
+                search,
+                ..TEXT
+            },
+        );
+        f.type_keys("abc  ");
+        let expected = if search { "abc. " } else { "abc  " };
+        assert_eq!(f.text(), expected, "{kind:?}");
+    }
 }
 
 #[test]

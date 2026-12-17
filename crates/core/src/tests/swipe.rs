@@ -642,6 +642,49 @@ impl S {
 }
 
 #[test]
+fn writing_style_counts_the_space_inserted_before_a_swipe() {
+    let mut s = S::with(Config::parse(r#"{"language":"en","writing_style":"sentences"}"#).unwrap());
+    s.swipe("hello");
+    s.swipe("world");
+    s.key(".");
+    s.swipe("this");
+    s.swipe("works");
+    assert_eq!(s.text(), "Hello world. This works");
+    s.key(".");
+    s.key("Shift");
+    s.h.t += 500;
+    s.key("Shift");
+    s.swipe("hello");
+    assert_eq!(s.text(), "Hello world. This works. hello");
+}
+
+#[test]
+fn writing_style_distinguishes_continuations_from_sentence_endings_on_swipe() {
+    for (keys, initial) in [
+        ("vs.", "hello"),
+        ("etc.", "Hello"),
+        ("mr.", "hello"),
+        ("mrs.", "hello"),
+        ("ms.", "hello"),
+        ("2\nms.", "hello"),
+        ("250 ms.", "Hello"),
+        ("250ms.", "Hello"),
+    ] {
+        let mut s =
+            S::with(Config::parse(r#"{"language":"en","writing_style":"sentences"}"#).unwrap());
+        for key in keys.chars() {
+            match key {
+                ' ' => s.key("space"),
+                '\n' => s.key("enter"),
+                _ => s.key(&key.to_string()),
+            }
+        }
+        s.swipe("hello");
+        assert!(s.text().ends_with(initial), "{}", s.text());
+    }
+}
+
+#[test]
 fn a_swipe_types_its_word_and_the_next_swipe_adds_the_space() {
     let mut s = S::new();
     s.swipe("hello");
