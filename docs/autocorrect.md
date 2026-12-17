@@ -11,6 +11,38 @@ initials and the double-space shortcut independently of auto-correct.
 English spelling rules for `I`, apostrophes and contractions still apply
 in Casual when corrections are enabled.
 
+## Android personal dictionary
+
+Open **Typing → Manage Android dictionary** to add a word or a shortcut.
+**Use words and shortcuts** is on by default. Android’s dictionary is
+shared with other enabled keyboards. Hyvel reads it on this device and
+refreshes suggestions when Android reports an edit.
+
+- Save `Quivora` for English. Type `quiv` to see `Quivora` as a completion.
+  English keyboards share entries across regions. **Automatic** uses all
+  the languages it predicts together. An entry for **All languages** also
+  works on other keyboards. Your preferred spelling in Hyvel wins.
+- Give `on my way` the shortcut `omw`. Tap the phrase or press Space or a
+  closing mark to expand it, even with auto-correct off. Try `Omw` for
+  `On my way`. Backspace immediately after automatic expansion restores
+  the shortcut. Enter, switching fields and moving the cursor leave it
+  as typed. Hyvel checks the entire shortcut, including digits and internal
+  dots, so `ad2` and `s.o` work and `xomw` stays literal. When Hyvel
+  has too little editor context to undo an expansion, it leaves the
+  shortcut as typed.
+- Search, addresses, private fields and private mode skip the Android
+  dictionary. Japanese and Chinese conversion keep their own candidates.
+  You can still type when the phone has no dictionary provider.
+- To share new spellings, turn on **Learn new words** and **Share new words
+  with Android**. Sharing starts off. Pick your typed word instead of a
+  correction, or undo a correction and keep the restored word through
+  the next word. Hyvel adds an eligible new spelling under the active
+  language. Automatic prefers the likeliest keyboard that can spell it.
+  Turning off learning or dictionary access also turns off sharing.
+- Existing vocabulary, ordinary typing and imports stay in Hyvel.
+  **Save in Hyvel**, clearing Hyvel’s vocabulary and removing local words
+  leave Android entries alone. Use Android Settings to remove a shared word.
+
 ## Where a correction applies (`session/editing.rs`)
 
 - **Space and closing marks** (`, . ; : ! ? ) ] } " ' ”` …) end the word and
@@ -19,8 +51,8 @@ in Casual when corrections are enabled.
   key the app handles takes the word as typed. Cursor keys, a field change
   or an app edit do too.
 - **Fields.** Search fields (`IME_ACTION_SEARCH`) and address fields (URL,
-  e-mail, filter, `NO_SUGGESTIONS`: `EditorKind::Address`) show suggestions
-  but never correct. Address fields are also never learned or recorded.
+  email, postal address, filter or `NO_SUGGESTIONS`) show suggestions
+  but never correct. Hyvel skips learning and recording in address fields.
   Password, private and raw fields are as before: no composing in password
   and raw fields; incognito corrects but learns nothing.
 - **Tokens.** A code-like token (`/path`, `foo_bar`, `v1.2`), a word whose
@@ -180,8 +212,8 @@ private (incognito, private mode), address, raw and number fields.
   sentence start gave it is dropped. Not a word a dictionary has, one never
   suggested, a code-like token, or one of a revision's two words.
   Hyvel stores these words inside the app. Picking your own spelling in
-  the strip protects it for this field. Hex Android can add an eligible
-  spelling straight to Android's personal dictionary on that pick.
+  the strip protects it for this field. [Android sharing](#android-personal-dictionary)
+  is a separate choice.
 - **Corrections undone twice.** With **Learn new words** on, two undos
   stop that exact replacement across fields. Hyvel shares this history
   across the selected languages. Hex Android keeps it per language. The strip

@@ -39,6 +39,7 @@ fn origin_name(o: Origin) -> &'static str {
     match o {
         Origin::Typing => "typing",
         Origin::Correction => "correction",
+        Origin::Shortcut => "shortcut",
         Origin::Candidate => "candidate",
         Origin::Voice => "voice",
         Origin::Clipboard => "clipboard",
@@ -193,8 +194,14 @@ impl Session {
     /// After `set_config`: a new configuration id and a fresh context.
     pub(super) fn ds_config_changed(&mut self) {
         if self.dataset.on() {
+            let redacted = self.dataset.word_redacted();
             self.dataset.set_config_id(config_id(&self.cfg));
             self.ds_transition("config_changed");
+            // A settings reload retires the word ID, but the editor can
+            // still hold the same unrecorded text in its composing span.
+            if redacted && self.editor.as_ref().is_some_and(|e| e.composing.is_some()) {
+                self.dataset.word(true);
+            }
         }
     }
 
@@ -485,7 +492,7 @@ impl Session {
         word: &str,
         text: &str,
         separator: &str,
-        (autocorrected, untouched, protected): (bool, bool, bool),
+        (origin, untouched, protected): (Origin, bool, bool),
         revised: Option<(&str, Option<&str>)>,
         decoded: Option<dataset::Decoded>,
     ) {
@@ -493,7 +500,9 @@ impl Session {
             return;
         }
         let id = self.dataset.word(false);
-        let keep = !self.dataset.word_redacted();
+        // A settings change may have closed the recorder word while the
+        // editor retained its composition. Always check the actual edit.
+        let keep = origin != Origin::Shortcut && !self.dataset.word_redacted();
         // The text before is restated only when this keyboard typed and
         // recorded it in this span; the word's new form only with it.
         let revised = revised.map(|(removed, result)| {
@@ -511,7 +520,7 @@ impl Session {
                 committed: keep.then(|| word.into()),
                 text: keep.then(|| text.into()),
                 separator: separator.into(),
-                autocorrected,
+                autocorrected: matches!(origin, Origin::Correction | Origin::Shortcut),
                 untouched,
                 protected,
                 finalized: separator.is_empty(),
@@ -526,7 +535,15 @@ impl Session {
     /// Releasing the same reading before a guarded replacement finalizes
     /// its span. The transaction that follows records the user's action.
     pub(super) fn ds_release_reading(&mut self, text: &str) {
-        self.ds_commit(text, text, text, "", (false, true, true), None, None);
+        self.ds_commit(
+            text,
+            text,
+            text,
+            "",
+            (Origin::Typing, true, true),
+            None,
+            None,
+        );
         // Replay immediately replaces this span. It cannot be resumed.
         self.dataset.note_commit(None, None);
     }
@@ -543,7 +560,7 @@ impl Session {
             return;
         }
         let id = self.dataset.word(false);
-        let keep = !self.dataset.word_redacted();
+        let keep = picked.kind != "shortcut" && !self.dataset.word_redacted();
         self.dataset.edit(
             id,
             EditOp::Pick {
@@ -747,8 +764,10 @@ impl Session {
         if !self.dataset.recording() || items.is_empty() {
             return;
         }
-        // A strip for an adopted editor word shows the app's text.
-        let items = (!self.dataset.word_redacted()).then(|| {
+        // A shortcut may be only a prefix of a longer ordinary word.
+        // Hide this strip without changing the open word's provenance.
+        let redact = self.dataset.word_redacted() || items.iter().any(|c| c.kind == "shortcut");
+        let items = (!redact).then(|| {
             items
                 .iter()
                 .map(|c| CandidateRecord {

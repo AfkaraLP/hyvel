@@ -206,6 +206,7 @@ fn common(lang: &str, count: usize) -> Vec<String> {
 
 fn query(path: Vec<(f32, f32)>, before: &str, mode: LangMode) -> SwipeQuery {
     SwipeQuery {
+        dictionary: None,
         path,
         times: Vec::new(),
         grid: grid(&qwerty()),
@@ -824,8 +825,12 @@ fn soon_after_a_tap_a_slide_needs_a_whole_key_to_become_a_swipe() {
 }
 
 #[test]
-fn passwords_and_disabled_swipe_never_swipe() {
-    for (kind, swipe) in [(EditorKind::Password, true), (EditorKind::Text, false)] {
+fn passwords_addresses_and_disabled_swipe_only_accept_taps() {
+    for (kind, swipe) in [
+        (EditorKind::Password, true),
+        (EditorKind::Address, true),
+        (EditorKind::Text, false),
+    ] {
         let mut cfg = Config::default_config();
         cfg.swipe = swipe;
         let mut s = S::with(cfg);
@@ -969,11 +974,171 @@ fn a_swipe_word_that_arrives_after_a_recording_pause_names_no_gesture() {
     s.h.s.dataset_configure(Some("run-swipe-2".into()));
     let out = s.h.s.swipe_result(request, words);
     s.host(out);
+    assert_eq!(s.text(), "hello");
+    // Flush the word without another gesture. Gesture IDs restart at 1.
+    s.h.s.finish_input();
     let after = s.h.s.take_dataset_records();
+    assert!(!serde_json::to_string(&after).unwrap().contains("hello"));
     for e in &after {
         if let Body::Edit(ed) = &e.body {
             assert!(ed.cause.is_none() || ed.cause != gesture, "{e:?}");
         }
+    }
+}
+
+#[test]
+fn android_dictionary_swipe_uses_stored_case_and_retires_a_removed_reading() {
+    let mut s = S::new();
+    let d = crate::predict::dictionary::Dictionary::from_rows(vec![[
+        "Hyvel".into(),
+        "".into(),
+        "en_US".into(),
+    ]]);
+    let fx = s.h.s.set_dictionary(d.map(std::sync::Arc::new));
+    s.host(fx);
+    let id = s.unanswered("hyvel");
+    let read = s.h.decode(&s.h.s.swipe_query(id).unwrap());
+    assert_eq!(
+        read.words.first().map(String::as_str),
+        Some("Hyvel"),
+        "{:?}",
+        read.words
+    );
+    let fx = s.h.s.set_dictionary(None);
+    let retry = fx
+        .iter()
+        .find_map(|e| match e {
+            Effect::Swipe { request } => Some(*request),
+            _ => None,
+        })
+        .unwrap();
+    assert!(s.h.s.swipe_query(retry).unwrap().dictionary.is_none());
+    let fx = s.h.s.swipe_result(id, read);
+    s.host(fx);
+    assert_eq!(s.text(), "");
+    let d = crate::predict::dictionary::Dictionary::from_rows(vec![[
+        "HyVel".into(),
+        "".into(),
+        "en".into(),
+    ]]);
+    let fx = s.h.s.set_dictionary(d.map(std::sync::Arc::new));
+    assert!(s.h.s.swipe_query(retry).is_none());
+    s.host(fx);
+    assert_eq!(s.text(), "HyVel");
+}
+
+#[test]
+fn android_dictionary_refresh_keeps_the_finger_down() {
+    let mut s = S::new();
+    let path = synth_swipe(&s.letters(), "hello", 0.0, &mut s.noise);
+    let mid = path.len() / 2;
+    s.drag(&path[..mid]);
+    let d = crate::predict::dictionary::Dictionary::from_rows(vec![[
+        "Quivora".into(),
+        "".into(),
+        "en".into(),
+    ]]);
+    let fx = s.h.s.set_dictionary(d.map(std::sync::Arc::new));
+    s.host(fx);
+    s.moves(&path[mid..]);
+    let (x, y) = *path.last().unwrap();
+    let fx = s.h.s.pointer_up(0, x, y, 300);
+    s.host(fx);
+    assert_eq!(s.text(), "hello");
+}
+
+#[test]
+fn android_dictionary_arriving_after_private_mode_cannot_retry_a_private_swipe() {
+    let mut s = S::new();
+    s.h.s.dataset_configure(Some("android".into()));
+    s.h.key_toolbar("private");
+    let request = s.unanswered("hello");
+    let read = s.h.decode(&s.h.s.swipe_query(request).unwrap());
+    s.h.key_toolbar("private");
+    let d = crate::predict::dictionary::Dictionary::from_rows(vec![[
+        "Quivora".into(),
+        "".into(),
+        "en".into(),
+    ]]);
+    let fx = s.h.s.set_dictionary(d.map(std::sync::Arc::new));
+    s.host(fx);
+    let fx = s.h.s.swipe_result(request, read);
+    s.host(fx);
+    assert_eq!(s.text(), "");
+    assert!(
+        !serde_json::to_string(&s.h.s.take_dataset_records())
+            .unwrap()
+            .contains("hello")
+    );
+}
+
+#[test]
+fn android_dictionary_retry_keeps_a_paused_swipe_out_of_the_resumed_log() {
+    use crate::session::HOLD_MS;
+    for timer in [false, true] {
+        let mut s = S::new();
+        s.h.s.dataset_configure(Some("android".into()));
+        let pause = s.h.s.dataset_hold(true, s.t);
+        let request = s.unanswered("hello");
+        let read = s.h.decode(&s.h.s.swipe_query(request).unwrap());
+        if timer {
+            let token = super::deadline(&pause, HOLD_MS as u32);
+            s.h.s.timer(token, s.t + HOLD_MS);
+        } else {
+            s.h.s.dataset_hold(false, s.t + 1);
+        }
+        assert_eq!(s.h.s.dataset_state(), "recording");
+        let d = crate::predict::dictionary::Dictionary::from_rows(vec![[
+            "Quivora".into(),
+            "".into(),
+            "en".into(),
+        ]]);
+        let fx = s.h.s.set_dictionary(d.map(std::sync::Arc::new));
+        s.host(fx);
+        let fx = s.h.s.swipe_result(request, read);
+        s.host(fx);
+        s.key("space");
+        assert_eq!(s.text(), "hello ");
+        s.swipe("world");
+        s.key("space");
+        let log = serde_json::to_string(&s.h.s.take_dataset_records()).unwrap();
+        assert!(log.contains(r#""appended":"world""#));
+        assert!(!log.contains("hello"), "timer={timer}");
+    }
+}
+
+#[test]
+fn a_contextual_revision_cannot_restate_a_paused_swipe() {
+    for (held, undo) in [(true, false), (true, true), (false, true), (false, false)] {
+        let mut s = S::with(Config::parse(r#"{"language":"en"}"#).unwrap());
+        s.h.s.dataset_configure(Some("swipe".into()));
+        if held {
+            s.h.s.dataset_hold(true, s.t);
+        }
+        let request = s.unanswered("its");
+        if held {
+            s.h.s.dataset_hold(false, s.t + 1);
+        }
+        let fx = s.h.s.swipe_result(request, vec!["its".to_owned()]);
+        s.host(fx);
+        for key in ["space", "f", "i", "n", "e", "space"] {
+            s.key(key);
+        }
+        assert_eq!(s.text(), "it's fine ");
+        if undo {
+            let fx = s.h.s.toolbar_action("undo", s.t + 2);
+            s.host(fx);
+            assert_eq!(s.text(), "its fine ");
+            let fx = s.h.s.toolbar_action("redo", s.t + 3);
+            s.host(fx);
+            assert_eq!(s.text(), "it's fine ");
+        } else {
+            s.backspace();
+            assert_eq!(s.text(), "its fine ");
+        }
+        let log = serde_json::to_string(&s.h.s.take_dataset_records()).unwrap();
+        assert_eq!(log.contains("it's fine"), !held);
+        assert_eq!(log.contains("its fine"), !held);
     }
 }
 

@@ -918,12 +918,14 @@ impl Recorder {
             })
     }
 
-    /// Edits until [`Recorder::end_cause`] are gesture `g`'s, already
-    /// released; none when its span has ended (pause, stop, clear).
-    pub fn begin_gesture_cause(&mut self, g: GestureRef) {
+    /// Attribute edits until [`Recorder::end_cause`] to the released gesture.
+    /// False if it belongs to a previous span (pause, stop, clear).
+    pub fn begin_gesture_cause(&mut self, g: GestureRef) -> bool {
         if let Some(a) = self.a.as_mut().filter(|a| a.allowed && a.span == g.span) {
             a.cause = Some(g.id);
+            return true;
         }
+        false
     }
 
     pub fn end_cause(&mut self) {
@@ -963,7 +965,22 @@ impl Recorder {
         })
     }
 
-    /// The open word's text came from the editor: not recorded.
+    /// A revision rewrites the previous word and this one in a single
+    /// transaction. If part of it is private, neither the commit nor any
+    /// reversal may restate the combined text.
+    pub fn revising(&mut self, prefix: &str) {
+        if !self.own_suffix(prefix)
+            && let Some(a) = self.a.as_mut().filter(|a| a.allowed)
+        {
+            if let Some(word) = &mut a.word {
+                word.adopted = true;
+            } else {
+                a.open_word(true);
+            }
+        }
+    }
+
+    /// The open word includes text that was not recorded.
     pub fn word_redacted(&self) -> bool {
         self.a
             .as_ref()
