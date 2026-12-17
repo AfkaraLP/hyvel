@@ -38,6 +38,110 @@ pub(super) fn typing() -> Arc<Languages> {
 static EVIDENCE: LazyLock<Arc<LanguageEvidence>> =
     LazyLock::new(|| Arc::new(LanguageEvidence::new(&typing())));
 
+#[test]
+fn vocabulary_packs_are_optional_manual_completions() {
+    let cfg = Config::parse(r#"{"word_packs":["agi","underclass","agi","gone"]}"#).unwrap();
+    assert_eq!(cfg.word_packs, ["agi", "underclass"]);
+    let mut e = E::with(cfg, TEXT);
+    for (typed, word) in [
+        ("t3c", "T3 Code"),
+        ("grokb", "Grok Build"),
+        ("wag", "WAGMI"),
+        ("ngmi", "NGMI"),
+        ("jipp", "jippity"),
+        ("gptas", "GPT Astra"),
+        ("myth", "Mythos"),
+        ("claudeop", "Claude Opus"),
+    ] {
+        e.new_field();
+        e.type_text(typed);
+        assert_eq!(e.strip()[0], typed);
+        assert_eq!(edits(&e.pick(word)), [commit(&format!("{word} "))]);
+    }
+    e.new_field();
+    e.type_text("ngmi");
+    assert_eq!(edits(&e.key("space")), [commit("ngmi ")]);
+    e.new_field();
+    e.type_text("claude op");
+    assert!(e.strip().contains(&"Opus".into()), "{:?}", e.strip());
+    e.new_field();
+    e.type_text("model context pr");
+    assert_eq!(edits(&e.pick("Protocol")), [commit("Protocol ")]);
+    e.new_field();
+    e.type_text("grokb");
+    assert!(e.strip().contains(&"Grok Bot".into()));
+    let fx = e.s.set_config(Config::default());
+    e.pump(fx);
+    assert!(!e.strip().contains(&"Grok Bot".into()));
+    let state = e.p.personal.word_state("Mythos");
+    assert_eq!(state.observations, 0);
+    assert!(!state.saved && !state.learned && !state.display_known);
+}
+
+#[test]
+fn a_pack_term_preserves_corrections_to_prior_words() {
+    let mut e = E::cfg(|c| {
+        c.language = "en".into();
+        c.word_packs = vec!["db".into()];
+    });
+    assert!(e.type_text("its where ").contains(&Effect::ReplaceBefore {
+        expect: "its where ".into(),
+        text: "it's where ".into(),
+    }));
+}
+
+#[test]
+fn pack_phrases_use_personal_words_and_retire_when_blocked() {
+    use crate::predict::personal::VocabOp;
+    let mut e = E::cfg(|c| c.word_packs = vec!["agi".into()]);
+    e.p.personal
+        .apply(&VocabOp::Prefer {
+            word: "grok".into(),
+            form: "gRoK".into(),
+        })
+        .unwrap();
+    e.type_text("grokb");
+    assert!(e.strip().contains(&"gRoK Bot".into()), "{:?}", e.strip());
+    e.worker = false;
+    let fx = e.s.apply_suppression_snapshot(["grok".into()], 1);
+    e.pump(fx);
+    assert!(!e.strip().iter().any(|s| s.starts_with("gRoK ")));
+}
+
+#[test]
+fn blocking_a_phrase_prefix_immediately_retires_its_suffix() {
+    let mut e = E::cfg(|c| c.word_packs = vec!["agi".into()]);
+    e.type_text("model context pr");
+    let index = e.strip().iter().position(|s| s == "Protocol").unwrap();
+    e.worker = false;
+    let fx = e.s.apply_suppression_snapshot(["context".into()], 1);
+    e.pump(fx);
+    assert_eq!(e.strip(), ["pr"]);
+    assert!(edits(&e.s.pick_candidate(index)).is_empty());
+}
+
+#[test]
+fn packs_respect_suppression_and_preferred_spelling() {
+    use crate::predict::personal::VocabOp;
+    let mut e = E::cfg(|c| c.word_packs = vec!["agi".into()]);
+    e.p.personal
+        .apply(&VocabOp::Suppress {
+            word: "Grok".into(),
+        })
+        .unwrap();
+    e.type_text("grokb");
+    assert!(!e.strip().iter().any(|s| s.starts_with("Grok ")));
+    e.new_field();
+    e.p.personal
+        .apply(&VocabOp::Prefer {
+            word: "jippity".into(),
+            form: "Jippity".into(),
+        })
+        .unwrap();
+    e.type_text("jipp");
+    assert!(e.strip().contains(&"Jippity".into()));
+}
+
 pub(super) struct E {
     pub(super) s: Session,
     pub(super) p: Predictor,
