@@ -112,6 +112,8 @@ pub struct EditorProfile {
 #[derive(Clone, Debug, PartialEq)]
 struct Composing {
     text: String,
+    /// Physical input for scripts where a new key can revise a prior letter.
+    raw: Option<String>,
     /// Text adopted from the editor, restored by undo. Merely reopening a
     /// token never makes it eligible for correction or suffix insertion.
     original: Option<String>,
@@ -237,7 +239,7 @@ pub struct Session {
     editor: Option<Editor>,
     instances: u64,
     // Session overrides (not persisted).
-    lang_override: Option<LangMode>,
+    language: LangMode,
     private_override: bool,
     /// Set by `reset_from`: the host re-reports its editor after a reset,
     /// which must not end private mode the user switched on (erring
@@ -314,7 +316,8 @@ fn apply_suppression(set: &mut std::collections::HashSet<String>, op: &VocabOp) 
 impl Session {
     pub fn new(cfg: Config) -> Session {
         // Before any bounds: compact.
-        let layers = crate::layouts::configured(&cfg, false);
+        let language = Self::initial_language(&cfg);
+        let layers = crate::layouts::configured_for(&cfg, false, language.layout());
         Session {
             cfg,
             layers,
@@ -334,7 +337,7 @@ impl Session {
             next_token: 1,
             editor: None,
             instances: 0,
-            lang_override: None,
+            language,
             private_override: false,
             keep_private_once: false,
             edit: editing::EditState::default(),
@@ -398,7 +401,8 @@ impl Session {
             || cfg.primary != self.cfg.primary
             || cfg.secondary != self.cfg.secondary;
         if languages_changed {
-            self.lang_override = None;
+            self.finalize_composition(&mut fx);
+            self.language = Self::initial_language(&cfg);
             self.edit.second_bias = 0.0;
             self.edit.invalidate_prediction();
         }
@@ -413,11 +417,14 @@ impl Session {
         if cfg.voice.engine != self.cfg.voice.engine {
             self.voice_cancel_internal(&mut fx);
         }
-        if self.cfg.arrangement != cfg.arrangement
+        if languages_changed
+            || self.cfg.arrangement != cfg.arrangement
             || self.cfg.number_row != cfg.number_row
             || self.cfg.shortcuts != cfg.shortcuts
         {
-            self.layers = crate::layouts::configured(&cfg, self.layers_mode == Mode::Split);
+            let code = self.language.layout();
+            self.layers =
+                crate::layouts::configured_for(&cfg, self.layers_mode == Mode::Split, code);
             self.latched_layer = 0;
         }
         self.cfg = cfg;
@@ -545,17 +552,22 @@ impl Session {
         )
     }
 
+    fn initial_language(cfg: &Config) -> LangMode {
+        let first = crate::typing::language(&cfg.primary).unwrap_or("en");
+        let Some(second) = crate::typing::language(&cfg.secondary) else {
+            return LangMode::Single(first);
+        };
+        if let Some(code) = crate::typing::language(&cfg.language) {
+            LangMode::Single(code)
+        } else if crate::typing::profiles::can_mix(first, second) {
+            LangMode::Auto(first, second)
+        } else {
+            LangMode::Single(first)
+        }
+    }
+
     pub fn lang_mode(&self) -> LangMode {
-        self.lang_override.unwrap_or_else(|| {
-            let (a, b) = self.language_pair();
-            if b.is_empty() {
-                LangMode::Single(a)
-            } else if let Some(code) = crate::typing::language(&self.cfg.language) {
-                LangMode::Single(code)
-            } else {
-                LangMode::Auto(a, b)
-            }
-        })
+        self.language
     }
 
     /// Private: manual mode, app incognito request, or a password field.
@@ -758,7 +770,11 @@ impl Session {
         // lays out again) finds the mode current and does not re-enter this
         // transition.
         let latched_id = self.layers.get(self.latched_layer).map(|l| l.id.clone());
-        self.layers = crate::layouts::configured(&self.cfg, mode == Mode::Split);
+        self.layers = crate::layouts::configured_for(
+            &self.cfg,
+            mode == Mode::Split,
+            self.lang_mode().layout(),
+        );
         self.layers_mode = mode;
         self.latched_layer = latched_id
             .and_then(|id| self.layers.iter().position(|l| l.id == id))
@@ -1246,7 +1262,6 @@ impl Session {
         // The letters' comma key types the field's mark: @ in an e-mail
         // field, / in a URL field.
         if self.active_layer() == 0
-            && key.tap == Action::Text(",".into())
             && key.alts.contains(&Action::Settings)
             && let Some(mark) = self.editor.as_ref().and_then(|e| e.profile.kind.comma())
         {
@@ -1305,11 +1320,25 @@ impl Session {
                         page: "typing".into(),
                     });
                 }
-                self.lang_override = Some(match self.lang_mode() {
+                let previous = self.lang_mode().layout();
+                let next = match self.lang_mode() {
                     LangMode::Auto(..) => LangMode::Single(a),
                     LangMode::Single(c) if c == a => LangMode::Single(b),
-                    _ => LangMode::Auto(a, b),
-                });
+                    _ if crate::typing::profiles::can_mix(a, b) => LangMode::Auto(a, b),
+                    _ => LangMode::Single(a),
+                };
+                fx.extend(self.cancel_all());
+                if previous != next.layout() {
+                    self.finalize_composition(fx);
+                    self.bounds_gen = self.bounds_gen.wrapping_add(1);
+                    self.layers = crate::layouts::configured_for(
+                        &self.cfg,
+                        self.layers_mode == Mode::Split,
+                        next.layout(),
+                    );
+                    self.relayout(fx);
+                }
+                self.language = next;
                 self.edit.invalidate_prediction();
                 self.edit.second_bias = 0.0;
                 self.refresh_suggestions(fx);
@@ -1345,7 +1374,7 @@ impl Session {
                     self.key_event(NamedKey::Char(c), meta, fx);
                 } else {
                     let t = if self.mod_active(Modifier::Shift) {
-                        t.to_uppercase()
+                        crate::typing::orthography::shifted(self.lang_mode().layout(), t)
                     } else {
                         t.clone()
                     };

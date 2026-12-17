@@ -141,6 +141,7 @@ impl Session {
 
     fn swipe_allowed(&self) -> bool {
         self.cfg.swipe
+            && crate::typing::profiles::model(self.lang_mode().layout()).is_some()
             && self
                 .editor
                 .as_ref()
@@ -328,8 +329,9 @@ impl Session {
     /// Cancellation (`ACTION_CANCEL`, hide, resize, editor change): the
     /// swipe types nothing.
     pub(super) fn swipe_cancel(&mut self, fx: &mut Vec<Effect>) {
+        // The finger may already be up while a final decode is pending.
+        self.swipe.pending = None;
         if self.swipe.track.take().is_some() {
-            self.swipe.pending = None;
             fx.push(Effect::SwipeTrail {
                 active: false,
                 preview: None,
@@ -456,6 +458,7 @@ impl Session {
         ed.key_edit_pending = false;
         let start = ed.sel_start;
         ed.composing = Some(Composing {
+            raw: None,
             text: word.clone(),
             original: None,
             start,
