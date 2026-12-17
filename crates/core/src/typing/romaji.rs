@@ -8,7 +8,14 @@ pub fn hiragana(raw: &str) -> String {
 /// the original keys. Record only the syllable boundaries the renderer used.
 pub fn boundaries(raw: &str) -> Vec<usize> {
     let mut breaks = Vec::new();
-    render(raw, |byte, _| breaks.push(byte));
+    let kana = render(raw, |byte, _| breaks.push(byte));
+    // Direct kana can spell きょ in separate gestures. A modifier creates
+    // the small kana, which should stay with its preceding syllable.
+    if raw.contains('゛') {
+        breaks.retain(|&byte| {
+            !kana[byte..].starts_with(['ぁ', 'ぃ', 'ぅ', 'ぇ', 'ぉ', 'ゃ', 'ゅ', 'ょ', 'ゎ'])
+        });
+    }
     breaks
 }
 
@@ -46,6 +53,18 @@ fn render(raw: &str, mut boundary: impl FnMut(usize, usize)) -> String {
             // Unfinished syllable, punctuation, or a directly entered kana.
             out.push(if c == '-' { 'ー' } else { c });
             keys = rest;
+        }
+        // Keep the modifier keys with the syllable they change, so a
+        // partial pick can neither strand one nor lose it on Backspace.
+        while let Some(tail) = keys.strip_prefix('゛')
+            && let Some(next) = out
+                .chars()
+                .next_back()
+                .and_then(super::orthography::next_kana)
+        {
+            out.pop();
+            out.push(next);
+            keys = tail;
         }
         boundary(out.len(), raw.len() - keys.len());
     }

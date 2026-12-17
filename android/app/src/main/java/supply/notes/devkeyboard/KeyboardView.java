@@ -112,6 +112,7 @@ final class KeyboardView extends View {
     private long popupId;
     private int popupKey;
     private boolean popupAccessible;
+    private boolean popupPreview;
     private int popupSelected = -1;
     private float[] cellRects = new float[0];
     private String[] cellLabels = new String[0];
@@ -320,6 +321,8 @@ final class KeyboardView extends View {
         popupId = p.getLong("id");
         popupKey = p.getInt("key");
         popupAccessible = p.getBoolean("accessible");
+        popupPreview = p.optBoolean("preview");
+        if (popupPreview && a11yFocused >= CELL_BASE) a11yFocused = Integer.MIN_VALUE;
         popupSelected = p.getInt("selected");
         cellRects = r;
         cellLabels = l;
@@ -346,6 +349,8 @@ final class KeyboardView extends View {
     private static String layerName(String id) {
         switch (id) {
             case "base": return "Letters";
+            case "kana": return "Japanese kana";
+            case "abc": return "Latin letters";
             case "sym": return "Symbols";
             case "sym2": return "More symbols";
             case "nav": return "Text editing";
@@ -399,7 +404,7 @@ final class KeyboardView extends View {
             Key k = keys[i];
             if (k.icon() != null && Icons.has(k.icon())) continue;
             boolean letter = isLetter(i);
-            float nominal = (letter ? 26 : k.spoken().startsWith("Space") ? 14 : 17) * theme.size / 100f;
+            float nominal = (letter ? 26 : k.style() == 0 && k.spoken().startsWith("Space") ? 14 : 17) * theme.size / 100f;
             float[] label = shape(letter ? letters : small, k.label());
             float size = nominal * d * s;
             if (label[0] > 0) size = Math.min(size, (w - 2 * SIDE * d * s) / label[0]);
@@ -455,9 +460,12 @@ final class KeyboardView extends View {
             }
             if (ids[i] == a11yFocused) focusRing(canvas, radius);
         }
-        // The keys behind an open hold menu are dimmed (hex's scrim).
-        if (popup) canvas.drawColor((Math.round(Theme.SCRIM_ALPHA * 255) << 24) | (theme.background & 0xFFFFFF));
-        else for (int id : pressed) drawPreview(canvas, indexOf(id));
+        // A hold menu dims the keys. A flick leaves the next key visible.
+        if (!popup) {
+            for (int id : pressed) drawPreview(canvas, indexOf(id));
+        } else if (!popupPreview) {
+            canvas.drawColor((Math.round(Theme.SCRIM_ALPHA * 255) << 24) | (theme.background & 0xFFFFFF));
+        }
         drawTrail(canvas);
         if (popup && drawPopupSelf) drawPopup(canvas, 0);
         Perf.draw.add((SystemClock.elapsedRealtimeNanos() - t0) / 1000);
@@ -762,8 +770,14 @@ final class KeyboardView extends View {
         return -1;
     }
 
+    /** The directional guide is visual only. A key's Alternatives action
+     * opens the actual menu, with focusable entries. */
+    int menuCellCount() {
+        return popup && !popupPreview ? cellLabels.length : 0;
+    }
+
     private boolean exists(int virtualId) {
-        return virtualId >= CELL_BASE ? popup && virtualId - CELL_BASE < cellLabels.length : indexOf(virtualId) >= 0;
+        return virtualId >= CELL_BASE ? virtualId - CELL_BASE < menuCellCount() : indexOf(virtualId) >= 0;
     }
 
     private String spokenOf(int virtualId) {
@@ -807,7 +821,7 @@ final class KeyboardView extends View {
                 AccessibilityNodeInfo info = AccessibilityNodeInfo.obtain(KeyboardView.this);
                 onInitializeAccessibilityNodeInfo(info);
                 for (int i = 0; i < ids.length; i++) info.addChild(KeyboardView.this, ids[i]);
-                if (popup) for (int i = 0; i < cellLabels.length; i++) info.addChild(KeyboardView.this, CELL_BASE + i);
+                for (int i = 0; i < menuCellCount(); i++) info.addChild(KeyboardView.this, CELL_BASE + i);
                 info.setContentDescription(getContext().getString(R.string.keyboard_description) + ", "
                         + layerName(layer));
                 return info;
@@ -872,7 +886,7 @@ final class KeyboardView extends View {
                     return true;
                 case ACTION_ALTERNATIVES:
                     host.session("open_alternatives", "key", virtualId);
-                    if (popup) performAction(CELL_BASE + Math.max(0, popupSelected),
+                    if (menuCellCount() > 0) performAction(CELL_BASE + Math.max(0, popupSelected),
                             AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
                     return true;
                 case ACTION_HOLD:
@@ -903,10 +917,8 @@ final class KeyboardView extends View {
             for (int i = 0; i < ids.length; i++) {
                 if (keys[i].spoken().toLowerCase().contains(needle)) out.add(createAccessibilityNodeInfo(ids[i]));
             }
-            if (popup) {
-                for (int i = 0; i < cellSpoken.length; i++) {
-                    if (cellSpoken[i].toLowerCase().contains(needle)) out.add(createAccessibilityNodeInfo(CELL_BASE + i));
-                }
+            for (int i = 0; i < menuCellCount(); i++) {
+                if (cellSpoken[i].toLowerCase().contains(needle)) out.add(createAccessibilityNodeInfo(CELL_BASE + i));
             }
             return out.isEmpty() ? Collections.emptyList() : out;
         }
