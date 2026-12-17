@@ -470,11 +470,26 @@ public final class KeyboardService extends InputMethodService
 
     @Override
     public void candidates(JSONArray items, int autocorrect, long strip) {
-        if (candidateStrip != strip) dismissActionMenu();
+        if (candidateStrip != strip) {
+            dismissActionMenu();
+            if (panels != null && panels.panel().equals("conversions")) panels.show("none", null);
+        }
         candidateStrip = strip;
         lastCandidates = items;
         lastAutocorrect = autocorrect;
         if (strips != null) strips.setCandidates(items, autocorrect, strip);
+    }
+
+    void expandConversions(long shownStrip) {
+        if (panels != null && !panelOpen() && candidateStrip == shownStrip && ConversionPanel.hasChoices(lastCandidates)) {
+            // The hidden keyboard won't receive the release of a held key.
+            session("cancel_all");
+            panels.show("conversions", null);
+        }
+    }
+
+    ConversionPanel conversionPanel(Theme theme) {
+        return new ConversionPanel(this, theme, lastCandidates, candidateStrip);
     }
 
     @Override public void persistVocab() { AppData.get(this).persistVocab(); }

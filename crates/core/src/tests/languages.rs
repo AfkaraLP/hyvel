@@ -263,3 +263,251 @@ fn automatic_french_keeps_its_own_model_spelling() {
         result.candidates
     );
 }
+
+pub(super) fn converting(code: &str) -> E {
+    use std::sync::{Arc, LazyLock};
+    static BOTH: LazyLock<Arc<crate::typing::Languages>> = LazyLock::new(|| {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../android/app/src/main/assets/typing");
+        Arc::new(crate::typing::load_selected(&dir, ["zh", "ja"]).unwrap())
+    });
+    let second = if code == "ja" { "zh" } else { "ja" };
+    let mut e = E::with(config(code, second), TEXT);
+    e.with_models(BOTH.clone());
+    e
+}
+
+#[test]
+fn japanese_keeps_the_reading_editable_and_commits_without_spaces() {
+    let mut e = converting("ja");
+    e.type_text("nihongo");
+    assert_eq!(e.strip()[0], "日本語");
+    for choice in ["にほんご", "ニホンゴ", "nihongo"] {
+        assert!(e.strip().contains(&choice.into()), "{:?}", e.strip());
+    }
+    assert!(e.key("backspace").contains(&Effect::SetComposing {
+        text: "にほんg".into()
+    }));
+    e.key("o");
+    assert_eq!(edits(&e.key("space")), [commit("日本語")]);
+    assert!(e.strip().is_empty());
+    assert_eq!(edits(&e.key("。")), [commit("。")]);
+    e.type_text("kanji");
+    assert_eq!(&e.strip()[..2], ["感じ", "漢字"]);
+    assert_eq!(edits(&e.pick("漢字")), [commit("漢字")]);
+    e.type_text("ko-hi-");
+    assert_eq!(edits(&e.pick("コーヒー")), [commit("コーヒー")]);
+    e.type_text("konnichiha");
+    assert_eq!(e.strip()[0], "こんにちは");
+    assert_eq!(edits(&e.key("enter")), [Effect::FinishComposing]);
+    assert_eq!(edits(&e.key("enter")), [commit("\n")]);
+}
+
+#[test]
+fn japanese_prefix_keeps_the_raw_keys_of_the_remaining_syllables() {
+    for (tail, kana, after_delete) in [
+        ("kyo", "きょ", "ky"),
+        ("'kyo", "'きょ", "'ky"),
+        ("ko-hi-", "こーひー", "こーひ"),
+        ("kan'i", "かんい", "かん"),
+        ("nyu", "にゅ", "ny"),
+    ] {
+        let mut e = converting("ja");
+        e.type_text("kanji");
+        for key in tail.chars() {
+            if key == '\'' {
+                e.alt("-", "'");
+            } else {
+                e.key(&key.to_string());
+            }
+        }
+        assert!(e.strip().contains(&"漢字".into()), "{:?}", e.strip());
+        assert_eq!(
+            edits(&e.pick("漢字")),
+            [commit("漢字"), Effect::SetComposing { text: kana.into() }]
+        );
+        assert!(e.key("backspace").contains(&Effect::SetComposing {
+            text: after_delete.into()
+        }));
+    }
+}
+
+#[test]
+fn undo_and_redo_reopen_the_exact_reading_across_a_partial_pick() {
+    for (lang, keys, reading, choice, suffix, shortened) in [
+        ("ja", "kanjikyo", "かんじきょ", "漢字", "きょ", "ky"),
+        ("zh", "nihao'xi'an", "nihao'xi'an", "你好", "xi'an", "xi'a"),
+    ] {
+        let mut e = converting(lang);
+        e.type_text(keys);
+        e.pick(choice);
+        for _ in 0..2 {
+            let undo = edits(&e.key_toolbar("undo"));
+            assert!(
+                undo.contains(&Effect::SetComposing {
+                    text: reading.into()
+                }),
+                "{undo:?}"
+            );
+            assert!(e.strip().contains(&choice.into()));
+            let redo = edits(&e.key_toolbar("redo"));
+            assert!(redo.contains(&commit(choice)), "{redo:?}");
+            assert!(redo.contains(&Effect::SetComposing {
+                text: suffix.into()
+            }));
+        }
+        assert!(e.key("backspace").contains(&Effect::SetComposing {
+            text: shortened.into()
+        }));
+    }
+}
+
+#[test]
+fn rejected_partial_undo_drops_the_reading_and_its_late_suggestions() {
+    let mut e = converting("ja");
+    e.type_text("kanjikyo");
+    e.pick("漢字");
+    e.worker = false;
+    let undo = edits(&e.key_toolbar("undo"));
+    assert!(matches!(&undo[..], [Effect::FinishComposing,
+        Effect::ResumeComposing {expect, ..}, Effect::SetComposing {..}] if expect == "漢字きょ"));
+    let request = *e.queued.last().unwrap();
+    let late = e.compute(request).unwrap();
+    let rejected = e.s.guarded_edit_rejected();
+    assert!(rejected.contains(&Effect::ReadContext));
+    assert!(rejected.contains(&Effect::Redraw { layout: true }));
+    assert!(e.s.suggestion_result(request, late).is_empty());
+    assert!(e.s.candidates().is_empty());
+    assert!(matches!(
+        edits(&e.key_toolbar("redo"))[0],
+        Effect::Key { .. }
+    ));
+}
+
+#[test]
+fn conversion_keeps_numbers_and_underscores_literal() {
+    for lang in ["zh", "ja"] {
+        let mut e = converting(lang);
+        assert_eq!(
+            edits(&e.type_text("123")),
+            [commit("1"), commit("2"), commit("3")]
+        );
+        assert_eq!(edits(&e.key("space")), [commit(" ")]);
+        e.key("1");
+        assert_eq!(edits(&e.key("enter")), [commit("\n")]);
+        e.key("?123");
+        assert_eq!(edits(&e.key("_")), [commit("_")]);
+        e.key("ABC");
+        assert_eq!(edits(&e.key("space")), [commit(" ")]);
+        e.type_text("nihao1");
+        assert!(e.strip().is_empty());
+        e.type_text("shi");
+        assert!(
+            e.strip()
+                .contains(&if lang == "ja" { "し" } else { "是" }.into())
+        );
+    }
+}
+
+#[test]
+fn pinyin_lets_a_pick_leave_the_rest_composing() {
+    let mut e = converting("zh");
+    e.type_text("nihaozh");
+    let effects = e.pick("你好");
+    assert_eq!(
+        edits(&effects),
+        [commit("你好"), Effect::SetComposing { text: "zh".into() }]
+    );
+    e.type_text("ongguo");
+    assert_eq!(e.strip()[0], "中国");
+    assert_eq!(edits(&e.key("space")), [commit("中国")]);
+    assert_eq!(edits(&e.key("，")), [commit("，")]);
+    e.type_text("wo'xi'an");
+    assert!(e.pick("我").contains(&Effect::SetComposing {
+        text: "xi'an".into()
+    }));
+    assert_eq!(edits(&e.key("space")), [commit("西安")]);
+    e.type_text("shi");
+    assert_eq!(edits(&e.pick("世")), [commit("世")]);
+    e.type_text("jie");
+    assert_eq!(e.strip()[0], "界");
+    assert_eq!(edits(&e.key("space")), [commit("界")]);
+    e.type_text("ji");
+    assert!(e.strip().len() >= 108);
+    assert_eq!(edits(&e.pick("机")), [commit("机")]);
+    e.type_text("wsm");
+    assert_eq!(edits(&e.key("space")), [commit("为什么")]);
+    e.type_text("nihao");
+    assert_eq!(edits(&e.pick("nihao")), [commit("nihao")]);
+    assert_eq!(e.p.personal.word_state("nihao").observations, 0);
+}
+
+#[test]
+fn space_can_beat_the_worker_without_reusing_an_old_reading() {
+    for (lang, keys, expected) in [
+        ("zh", "nihaoshijie", "你好世界"),
+        ("ja", "watashihagakuseidesu", "私は学生です"),
+    ] {
+        let mut e = converting(lang);
+        e.worker = false;
+        e.type_text(keys);
+        let request = *e.queued.last().unwrap();
+        let stale = e.compute(request).unwrap();
+        assert_eq!(edits(&e.key("space")), [commit(expected)]);
+        assert!(e.s.suggestion_result(request, stale).is_empty());
+        assert!(e.s.candidates().is_empty());
+        e.type_text(keys);
+        let request = *e.queued.last().unwrap();
+        let stale = e.compute(request).unwrap();
+        assert!(e.key_toolbar("language").contains(&Effect::FinishComposing));
+        assert!(e.s.suggestion_result(request, stale).is_empty());
+        assert!(e.s.candidates().is_empty());
+    }
+}
+
+#[test]
+fn conversion_respects_field_kind_and_private_mode() {
+    use crate::session::{EditorKind, EnterAction};
+    for kind in [
+        EditorKind::Email,
+        EditorKind::Url,
+        EditorKind::Password,
+        EditorKind::Raw,
+    ] {
+        let mut e = E::with(
+            config("ja", ""),
+            crate::session::EditorProfile { kind, ..TEXT },
+        );
+        let fx = e.type_text("ka");
+        assert!(
+            !fx.iter()
+                .any(|e| matches!(e, Effect::SetComposing {text} if text.contains('か')))
+        );
+        assert!(snapshot(&e.s).keys.iter().any(|k| k.label == "."));
+    }
+    let mut e = converting("zh");
+    let search = crate::session::EditorProfile {
+        kind: EditorKind::Address,
+        private: true,
+        search: true,
+        enter_action: EnterAction::Standard,
+        ..TEXT
+    };
+    let fx = super::open(&mut e.s, search, "");
+    e.pump(fx);
+    e.type_text("xian");
+    assert_eq!(e.strip()[0], "先");
+    assert!(
+        snapshot(&e.s)
+            .keys
+            .iter()
+            .any(|k| k.label == "原文" && k.icon.is_none())
+    );
+    let fx = e.key("enter");
+    assert!(!fx.contains(&Effect::EditorAction));
+    assert!(fx.contains(&Effect::FinishComposing));
+    assert!(e.key("Search").contains(&Effect::EditorAction));
+    e.type_text("xi'an");
+    assert_eq!(edits(&e.key("space")), [commit("西安")]);
+    assert!(e.s.take_vocab_ops().is_empty());
+}

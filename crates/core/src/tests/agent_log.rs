@@ -397,6 +397,196 @@ pub(crate) fn demo_session() -> Vec<Envelope> {
     d.out
 }
 
+#[test]
+fn partial_picks_keep_only_the_recorded_reading_through_undo_and_redo() {
+    for (lang, keys, pick, expected) in [
+        ("ja", "kanjikyo", "漢字", "漢字きょ"),
+        ("zh", "nihao'xi'an", "你好", "你好xi'an"),
+    ] {
+        for cycles in [0, 2] {
+            let mut e = super::languages::converting(lang);
+            e.s.dataset_configure(Some("conversion".into()));
+            e.type_text(keys);
+            e.pick(pick);
+            for _ in 0..cycles {
+                e.key_toolbar("undo");
+                e.key_toolbar("redo");
+            }
+            e.key("enter");
+            let records = e.s.take_dataset_records();
+            let lines = reading(&records);
+            let mut hex = crate::dataset::HexExport::new(0);
+            let mut bytes = hex.feed(
+                br#"{"type":"segment","created_wall_ms":1795000000000,"created_elapsed_ms":990000}
+"#,
+            );
+            bytes.extend(hex.feed(&to_jsonl(&records)));
+            bytes.extend(hex.end_segment());
+            bytes.extend(hex.finish(&crate::predict::personal::Personal::new(), "0.7.47-alpha"));
+            let export = String::from_utf8(bytes).unwrap();
+            assert!(
+                export
+                    .lines()
+                    .filter_map(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                    .any(|v| v["src"] == "conversion"
+                        && v["inserted"] == expected.strip_prefix(pick).unwrap()),
+                "{lang}: {export}"
+            );
+            let rows = passages(&lines);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0]["text"], expected, "{lang} after {cycles} cycles");
+            assert_eq!(rows[0]["unknown_edits"], 0);
+            for action in ["undo", "redo"] {
+                let count = lines
+                    .iter()
+                    .filter_map(|line| line["steps"].as_array())
+                    .flatten()
+                    .filter(|s| s["do"] == action)
+                    .count();
+                assert_eq!(count, cycles, "recorded {action} once per press");
+            }
+        }
+        // A new recording must not name either side of an earlier pick.
+        let mut e = super::languages::converting(lang);
+        e.type_text(keys);
+        e.pick(pick);
+        e.s.dataset_configure(Some("later".into()));
+        e.key_toolbar("undo");
+        e.key_toolbar("redo");
+        e.key("enter");
+        let log = String::from_utf8(to_jsonl(&e.s.take_dataset_records())).unwrap();
+        assert!(!log.contains(expected) && !log.contains(keys) && !log.contains(pick));
+    }
+}
+
+#[test]
+fn space_releases_the_pinyin_pick_and_its_touch_before_a_pause() {
+    let mut e = super::languages::converting("zh");
+    e.s.dataset_configure(Some("conversion".into()));
+    e.type_text("nihaozh ");
+    e.s.dataset_hold(true, e.t);
+    let lines = reading(&e.s.take_dataset_records());
+    let rows = passages(&lines);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["text"], "你好");
+    assert!(rows[0]["unfinished"].is_null());
+    let pick = lines
+        .iter()
+        .filter_map(|l| l["steps"].as_array())
+        .flatten()
+        .find(|s| s["do"] == "pick_suggestion")
+        .unwrap();
+    assert!(pick["finger"].is_object(), "{pick}");
+}
+
+#[test]
+fn a_rolled_space_releases_only_after_lift_and_keeps_later_keys_private() {
+    for lift in [false, true] {
+        let mut e = super::languages::converting("zh");
+        e.s.dataset_configure(Some("conversion".into()));
+        e.type_text("nihaozh");
+        let (x, y, w, h) = super::key_rect(&e.s, "space");
+        let (x, y) = (x + w * 0.5, y + h * 0.5);
+        let generation = e.s.bounds_generation();
+        e.s.pointer_down(1, x, y, generation, e.t + 1);
+        e.key("o"); // commits 你好 while Space is down, then adds o to zh
+        if lift {
+            e.s.pointer_up(1, x, y, e.t + 1);
+        }
+        e.s.dataset_hold(true, e.t + 2);
+        let lines = reading(&e.s.take_dataset_records());
+        let rows = passages(&lines);
+        if lift {
+            assert_eq!(rows[0]["text"], "你好");
+            assert!(rows[0]["unfinished"].is_null());
+            assert_eq!(rows[0]["words"].as_array().unwrap().len(), 1);
+        } else {
+            assert!(rows.is_empty());
+        }
+    }
+}
+
+#[test]
+fn undoing_a_full_conversion_keeps_erasure_on_the_restored_word() {
+    let mut e = super::languages::converting("zh");
+    e.s.dataset_configure(Some("conversion".into()));
+    e.type_text("nihaozh");
+    e.pick("你好");
+    e.type_text("ongguo ");
+    e.key_toolbar("undo");
+    e.key("backspace");
+    e.s.dataset_configure(None);
+    let lines = reading(&e.s.take_dataset_records());
+    let row = passages(&lines)[0];
+    assert_eq!(row["text"], "你好zhonggu");
+    let words = row["words"].as_array().unwrap();
+    assert_eq!(words[0]["result"], "你好");
+    assert!(words[0]["erased_after_commit"].is_null());
+    assert_eq!(words[1]["result"], "中国");
+    assert_eq!(words[1]["erased_after_commit"], 1);
+}
+
+#[test]
+fn erasing_after_conversion_replay_targets_the_picked_word() {
+    for (lang, keys, pick, tail, left) in [
+        ("ja", "kanjikyo", "漢字", 3, "漢"),
+        ("zh", "nihaozh", "你好", 2, "你"),
+    ] {
+        let mut e = super::languages::converting(lang);
+        e.s.dataset_configure(Some("conversion".into()));
+        e.type_text(keys);
+        e.pick(pick);
+        e.key_toolbar("undo");
+        e.key_toolbar("redo");
+        for _ in 0..=tail {
+            e.key("backspace");
+        }
+        e.s.dataset_configure(None);
+        let lines = reading(&e.s.take_dataset_records());
+        let row = passages(&lines)[0];
+        assert_eq!(row["text"], left);
+        let words = row["words"].as_array().unwrap();
+        let erased: Vec<_> = words
+            .iter()
+            .filter(|w| w["erased_after_commit"] == 1)
+            .collect();
+        assert_eq!(erased.len(), 1, "{words:?}");
+        assert_eq!(erased[0]["result"], pick, "{words:?}");
+    }
+}
+
+#[test]
+fn pausing_after_a_partial_conversion_keeps_only_the_committed_prefix() {
+    for (lang, keys, pick, suffix) in [
+        ("ja", "kanjikyo", "漢字", "きょ"),
+        ("zh", "nihao'xi'an", "你好", "xi'an"),
+    ] {
+        for action in ["pick", "redo", "stop"] {
+            let mut e = super::languages::converting(lang);
+            e.s.dataset_configure(Some("conversion".into()));
+            e.type_text(keys);
+            e.pick(pick);
+            if action == "redo" {
+                e.key_toolbar("undo");
+                e.key_toolbar("redo");
+            }
+            if action == "stop" {
+                e.s.dataset_configure(None);
+            } else {
+                e.s.dataset_hold(true, e.t);
+            }
+            let lines = reading(&e.s.take_dataset_records());
+            let rows = passages(&lines);
+            assert_eq!(rows[0]["text"], pick, "{lang} after {action}");
+            if action == "stop" {
+                assert_eq!(rows[0]["unfinished"], suffix);
+            } else {
+                assert!(rows[0]["unfinished"].is_null());
+            }
+        }
+    }
+}
+
 fn reading(records: &[Envelope]) -> Vec<serde_json::Value> {
     let mut r = Reading::new();
     r.feed(br#"{"type":"segment","created_wall_ms":1795000000000,"created_elapsed_ms":990000}"#);

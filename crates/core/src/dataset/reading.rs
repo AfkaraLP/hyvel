@@ -189,6 +189,9 @@ struct WordView {
     #[serde(skip_serializing_if = "is_false")]
     redone: bool,
     gestures: Vec<u64>,
+    /// Undoing a segment pick restores the preceding committed word.
+    #[serde(skip)]
+    before_pick: Option<u64>,
     /// Begun by a swipe (its keys came from the decoder).
     #[serde(skip)]
     swiped: bool,
@@ -733,8 +736,14 @@ impl Reading {
                 composing,
                 ..
             } => {
-                s.act = if swiped { "swipe" } else { "type" };
-                s.ch = Some(appended.clone());
+                if appended.as_deref() == Some("") {
+                    s.act = "resume_conversion";
+                    s.by = "keyboard";
+                    s.text = Some(composing.clone());
+                } else {
+                    s.act = if swiped { "swipe" } else { "type" };
+                    s.ch = Some(appended.clone());
+                }
                 if swiped {
                     s.detail = Some(
                         "the swipe decoder chose this word for the finger's path (the gesture's path_keys); its letters were not tapped one by one"
@@ -924,7 +933,9 @@ impl Reading {
                 p.insert(text);
                 p.composing = None;
                 if let Some(w) = ed.word {
+                    let previous = p.last_committed;
                     let wv = p.word(w);
+                    wv.before_pick = previous;
                     wv.typed = typed.clone().or(wv.typed.take());
                     wv.result = picked.clone();
                     wv.how = format!("picked_{kind}");
@@ -1050,6 +1061,18 @@ impl Reading {
                     p.insert(inserted);
                 }
                 if let Some(w) = target_word {
+                    // A replay can remove a temporarily finalized reading.
+                    // Erasing past the remaining keys belongs to the prefix
+                    // now present, never to the reading that just left.
+                    if origin == "candidate" && p.word_index.contains_key(w) {
+                        p.last_committed = match inserted.as_deref() {
+                            // Only a reopened reading leaves no committed
+                            // text. A full pick restores its own typed word.
+                            Some("") => p.word(*w).before_pick,
+                            Some(_) => Some(*w),
+                            None => None,
+                        };
+                    }
                     let wv = p.word(*w);
                     if redo {
                         wv.redone = true;
