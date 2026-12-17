@@ -1071,8 +1071,6 @@ pub struct SwipeQuery {
     /// The text before the cursor (the word before weighs each reading).
     pub before: String,
     pub mode: LangMode,
-    /// −1 (English) … +1 (Swedish), the session's language evidence.
-    pub second_bias: f32,
     /// A preview while the finger is still moving.
     pub live: bool,
 }
@@ -1118,8 +1116,7 @@ pub fn read_scored(
     q: &SwipeQuery,
     limit: usize,
 ) -> Read {
-    let mut langs = languages.clone();
-    langs.weigh(&weights_for(q.mode, q.second_bias));
+    let langs = languages.for_request(&weights_for(&q.mode));
     let path: Vec<(f64, f64)> = q
         .path
         .iter()
@@ -1162,7 +1159,7 @@ pub fn read_scored(
                 && !personal.is_known(&display)
                 && !personal.is_suppressed(&display)
                 && let Some(local) =
-                    super::regional::English::for_mode(q.mode).and_then(|e| e.form(&display))
+                    super::regional::English::for_mode(&q.mode).and_then(|e| e.form(&display))
             {
                 display = local;
             }

@@ -141,7 +141,7 @@ impl Session {
 
     fn swipe_allowed(&self) -> bool {
         self.cfg.swipe
-            && crate::typing::profiles::model(self.lang_mode().layout()).is_some()
+            && crate::typing::profiles::model(self.language.layout()).is_some()
             && self
                 .editor
                 .as_ref()
@@ -280,7 +280,6 @@ impl Session {
                 grid,
                 before,
                 mode: self.lang_mode(),
-                second_bias: self.edit.second_bias,
                 live,
             },
             at,
@@ -429,7 +428,7 @@ impl Session {
         before
             .chars()
             .last()
-            .is_some_and(|c| c.is_alphanumeric() || ".,;:!?)]}\"”’»…".contains(c))
+            .is_some_and(|c| c.is_alphanumeric() || ".,;:!?)]}\"”’»›…".contains(c))
     }
 
     fn swipe_type(

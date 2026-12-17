@@ -34,7 +34,8 @@ final class EmojiPicker extends LinearLayout {
     private final KeyboardService host;
     private final Theme theme;
     private final boolean swedish;
-    private final TextView search, clear, delete, empty, primary, secondary;
+    private final TextView back, search, clear, delete, empty, primary, secondary;
+    private final LinearLayout palette, header, footer;
     private final FrameLayout body;
     private final GridView grid;
     private final Cells cells = new Cells();
@@ -55,11 +56,17 @@ final class EmojiPicker extends LinearLayout {
         this.theme = theme;
         swedish = context.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("sv");
         setOrientation(VERTICAL);
+        setBaselineAligned(false);
         setBackgroundColor(theme.background);
+        palette = new LinearLayout(context);
+        palette.setOrientation(VERTICAL);
+        palette.setBaselineAligned(false);
+        addView(palette, new LayoutParams(MATCH, MATCH));
 
-        LinearLayout header = new LinearLayout(context);
+        header = new LinearLayout(context);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(control("Back", "Back to keyboard", "back", v -> back()), new LayoutParams(dp(88), dp(48)));
+        back = control("Back", "Back to keyboard", "back", v -> back());
+        header.addView(back, new LayoutParams(dp(88), dp(48)));
         search = control("Search emoji", "Search emoji in English or Swedish", "search", v -> startSearch());
         search.setGravity(Gravity.CENTER_VERTICAL);
         search.setEllipsize(TextUtils.TruncateAt.START);
@@ -74,7 +81,7 @@ final class EmojiPicker extends LinearLayout {
             } else host.toolbar("backspace");
         });
         header.addView(delete, new LayoutParams(dp(48), dp(48)));
-        addView(header, new LayoutParams(MATCH, dp(48)));
+        palette.addView(header, new LayoutParams(MATCH, dp(48)));
 
         body = new FrameLayout(context);
         grid = new GridView(context);
@@ -101,9 +108,9 @@ final class EmojiPicker extends LinearLayout {
         categoryMenu.setContentDescription("Emoji categories");
         categoryMenu.setVisibility(GONE);
         for (View view : new View[] {grid, empty, categoryMenu}) body.addView(view, MATCH, MATCH);
-        addView(body, new LayoutParams(MATCH, 0, 1));
+        palette.addView(body, new LayoutParams(MATCH, 0, 1));
 
-        LinearLayout footer = new LinearLayout(context);
+        footer = new LinearLayout(context);
         primary = control("Recent", "Recent emoji", "clock", v -> {
             if (page == Page.SEARCH) browse(category);
             else if (page == Page.VARIANTS) closeVariants();
@@ -120,7 +127,7 @@ final class EmojiPicker extends LinearLayout {
         });
         footer.addView(primary, new LayoutParams(0, dp(48), 1));
         footer.addView(secondary, new LayoutParams(0, dp(48), 2));
-        addView(footer, new LayoutParams(MATCH, dp(48)));
+        palette.addView(footer, new LayoutParams(MATCH, dp(48)));
         updateControls();
         requestResults();
     }
@@ -149,7 +156,8 @@ final class EmojiPicker extends LinearLayout {
         if (!TextUtils.equals(view.getText(), text)) view.setText(text);
         if (!TextUtils.equals(view.getContentDescription(), spoken)) view.setContentDescription(spoken);
         if (Objects.equals(view.getTag(), icon)) return;
-        Ui.leading(view, icon, theme.stripText).setCompoundDrawablePadding(text.isEmpty() ? 0 : dp(5));
+        if (icon == null) view.setCompoundDrawables(null, null, null, null);
+        else Ui.leading(view, icon, theme.stripText).setCompoundDrawablePadding(text.isEmpty() ? 0 : dp(5));
         view.setTag(icon);
     }
 
@@ -241,9 +249,13 @@ final class EmojiPicker extends LinearLayout {
 
     private void updateControls() {
         boolean variants = page == Page.VARIANTS, categories = page == Page.CATEGORIES;
-        label(search, variants ? variantName : query.isEmpty() ? "Search emoji" : query, variants
+        boolean narrow = clear.getParent() == footer;
+        String hint = narrow ? "" : getOrientation() == HORIZONTAL || palette.getOrientation() == HORIZONTAL
+                ? "Search" : "Search emoji";
+        label(search, variants ? variantName : query.isEmpty() ? hint : query, variants
                 ? "Emoji variants for " + variantName
-                : "Search emoji in English or Swedish" + (query.isEmpty() ? "" : ": " + query), "search");
+                : "Search emoji in English or Swedish" + (query.isEmpty() ? "" : ": " + query),
+                narrow && !query.isEmpty() ? null : "search");
         search.setEnabled(!variants);
         clear.setVisibility(page == Page.SEARCH ? VISIBLE : GONE);
         clear.setEnabled(!query.isEmpty());
@@ -254,8 +266,8 @@ final class EmojiPicker extends LinearLayout {
         grid.setVisibility(categories ? GONE : VISIBLE);
         categoryMenu.setVisibility(categories ? VISIBLE : GONE);
         if (page == Page.SEARCH) {
-            label(primary, "Browse", "Browse emoji", "grid");
-            label(secondary, typing ? "Results" : "Show keys",
+            label(primary, narrow ? "" : "Browse", "Browse emoji", "grid");
+            label(secondary, narrow ? "" : typing ? "Results" : "Show keys",
                     typing ? "Show emoji results" : "Show search keyboard", typing ? "list" : "keyboard");
         } else if (variants) {
             label(primary, "Cancel", "Cancel emoji variants", "close");
@@ -418,13 +430,19 @@ final class EmojiPicker extends LinearLayout {
         leftInset = Math.max(0, (int) Math.floor(left));
         rightInset = Math.max(0, width - (int) Math.ceil(right));
         splitGap = snapshot.optBoolean("split") ? gap : 0;
-        if (body.getPaddingLeft() != leftInset || body.getPaddingRight() != rightInset) body.setPadding(leftInset, 0, rightInset, 0);
-        updateColumns(width - leftInset - rightInset);
+        updateColumns(width);
     }
 
     private void updateColumns(int width) {
+        // A side palette has its own bounds and does not span the split keyboard.
+        boolean side = getOrientation() == HORIZONTAL;
+        boolean inline = palette.getOrientation() == HORIZONTAL;
+        int left = side || inline ? 0 : leftInset, right = side || inline ? 0 : rightInset;
+        if (body.getPaddingLeft() != left || body.getPaddingRight() != right) body.setPadding(left, 0, right, 0);
+        width = side ? palette.getLayoutParams().width : width - left - right;
+        if (inline) width -= header.getLayoutParams().width + footer.getLayoutParams().width;
         int total = Math.max(1, width / dp(48));
-        int gaps = splitGap > 0 && total >= 4 ? Math.max(1, Math.round((float) splitGap / (width / total))) : 0;
+        int gaps = !side && splitGap > 0 && total >= 4 ? Math.max(1, Math.round((float) splitGap / (width / total))) : 0;
         gaps = Math.min(gaps, Math.max(0, total - 2));
         if (gaps > 0 && (total - gaps) % 2 != 0) total--;
         if (gridColumns == total && gapColumns == gaps) return;
@@ -436,19 +454,68 @@ final class EmojiPicker extends LinearLayout {
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        if (w != oldw) updateColumns(w - leftInset - rightInset);
         sizeBody();
+        if (w != oldw) updateColumns(w);
     }
 
-    /** While typing, results get one row (larger results are one labelled Results tap away). */
+    /** Keep the split keyboard full-width. On short tablets the header, results
+     * and footer share a row. A turned phone can put the palette beside the keys. */
+    record SearchLayout(int sideWidth, int rowsAbove) {
+        static final SearchLayout BROWSE = new SearchLayout(0, 0);
+        static final SearchLayout STACKED = new SearchLayout(0, 3);
+        static final SearchLayout INLINE = new SearchLayout(0, 1);
+
+        // A 320 dp phone has only 160 dp beside the keys. Keep two buttons
+        // and a readable query in the header, with three icons in the footer.
+        boolean clearInFooter(int row) { return sideWidth > 0 && sideWidth < 5 * row; }
+    }
+
+    static SearchLayout fit(int width, int height, int row, int smallestWidthDp, boolean landscape) {
+        // In portrait, compare five stacked rows with the letter width of a
+        // ten-column keyboard in half the window. Keep full width once there
+        // is room for four half-height rows, even on a wide display.
+        int keySpace = landscape ? 4 * row : Math.max(row, Math.min(2 * row, width / 4));
+        if (height >= 3 * row + keySpace) return SearchLayout.STACKED;
+        // Two five-cell control groups and at least two results fit across a tablet.
+        if (smallestWidthDp >= 600 && width >= 12 * row) return SearchLayout.INLINE;
+        return new SearchLayout(Math.min(width / 2, Math.max(6 * row, width * 2 / 5)), 0);
+    }
+
     private void sizeBody() {
-        LayoutParams lp = (LayoutParams) body.getLayoutParams();
-        if (lp.height != (typing ? dp(48) : 0) || lp.weight != (typing ? 0 : 1)) {
-            lp.height = typing ? dp(48) : 0;
-            lp.weight = typing ? 0 : 1;
-            body.setLayoutParams(lp);
+        if (input == null || getHeight() == 0) return;
+        var screen = getResources().getConfiguration();
+        int row = dp(48);
+        SearchLayout layout = typing ? fit(getWidth(), getHeight(), row, screen.smallestScreenWidthDp,
+                screen.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) : SearchLayout.BROWSE;
+        boolean side = layout.sideWidth() > 0, inline = layout.rowsAbove() == 1;
+        int above = layout.rowsAbove() * row;
+        int width = side ? layout.sideWidth() : MATCH, height = above == 0 ? MATCH : above;
+        ViewGroup.LayoutParams lp = palette.getLayoutParams();
+        if (lp.width != width || lp.height != height) {
+            setOrientation(side ? HORIZONTAL : VERTICAL);
+            palette.setOrientation(inline ? HORIZONTAL : VERTICAL);
+            header.setLayoutParams(new LayoutParams(inline ? 5 * row : MATCH, row));
+            footer.setLayoutParams(new LayoutParams(inline ? 5 * row : MATCH, row));
+            body.setLayoutParams(inline ? new LayoutParams(0, MATCH, 1) : new LayoutParams(MATCH, 0, 1));
+            label(back, side || inline ? "" : "Back", "Back to keyboard", "back");
+            ((LayoutParams) back.getLayoutParams()).width = side || inline ? row : dp(88);
+            ((LayoutParams) primary.getLayoutParams()).weight = side || inline ? 2 : 1;
+            boolean narrow = layout.clearInFooter(row);
+            if (narrow != (clear.getParent() == footer)) {
+                ((ViewGroup) clear.getParent()).removeView(clear);
+                if (narrow) footer.addView(clear, 1);
+                else header.addView(clear, header.indexOfChild(delete));
+            }
+            int pad = narrow ? 0 : dp(8);
+            search.setPadding(pad, 0, pad, 0);
+            palette.setLayoutParams(new LayoutParams(width, height));
+            LayoutParams keys = side ? new LayoutParams(0, MATCH, 1) : new LayoutParams(MATCH, 0, 1);
+            keys.gravity = Gravity.BOTTOM;
+            input.view().setLayoutParams(keys);
+            updateColumns(getWidth());
+            updateControls();
         }
-        if (input != null && getHeight() > 0) input.view().setHeightLimit(Math.max(1, getHeight() - dp(96) - dp(48)));
+        input.view().setHeightLimit(Math.max(1, getHeight() - above));
     }
 
     /** Split layouts reserve disabled centre cells; entries fill the cells either side. */

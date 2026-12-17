@@ -109,7 +109,8 @@ public final class KeyboardService extends InputMethodService
     EditorInfo currentEditor;
     volatile long fieldGeneration;
     private long actionMenuGeneration;
-    private android.widget.PopupMenu actionMenu;
+    private record ActionMenu(android.widget.PopupMenu popup, boolean forWord) {}
+    private ActionMenu actionMenu;
     private android.window.OnBackInvokedCallback panelBack;
     /** Autofill chips of an older request, field or strip are never shown. */
     private long inlineGeneration;
@@ -147,7 +148,7 @@ public final class KeyboardService extends InputMethodService
         settingsJson = settings(store.read());
         long tCfg = SystemClock.uptimeMillis();
         configVersion = store.version();
-        handle = NativeCore.create(settingsJson);
+        handle = NativeCore.create(settingsJson, false);
         readSettings(settingsJson);
         long tSession = SystemClock.uptimeMillis();
         dictation = new Dictation(this);
@@ -226,6 +227,13 @@ public final class KeyboardService extends InputMethodService
         // targetSdk 35+ draws the IME edge-to-edge; InputRoot keeps keys clear
         // of the system's bar under them. A changed inset only needs a new measure.
         root.setOnApplyWindowInsetsListener((v, insets) -> {
+            // A short, nearly square display can run out of room in either orientation.
+            // Use the display bounds so the IME's own measured height cannot feed back.
+            var screen = getSystemService(android.view.WindowManager.class).getMaximumWindowMetrics();
+            int bars = android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout();
+            int top = screen.getWindowInsets().getInsetsIgnoringVisibility(bars).top;
+            int available = screen.getBounds().height() - top - insets.getInsets(bars).bottom - overlayAbove();
+            root.keyboard.setHeightLimit(KeyboardView.keyHeightLimit(Math.max(1, available), dp(48)));
             v.requestLayout();
             return insets;
         });
@@ -489,7 +497,9 @@ public final class KeyboardService extends InputMethodService
     @Override
     public void candidates(JSONArray items, int autocorrect, long strip) {
         if (candidateStrip != strip) {
-            dismissActionMenu();
+            // A fresh prediction retires pending and visible word actions.
+            // The globe is anchored to the toolbar, independent of the strip.
+            if (actionMenu == null || actionMenu.forWord()) dismissActionMenu();
             if (panels != null && panels.panel().equals("conversions")) panels.show("none", null);
         }
         candidateStrip = strip;
@@ -1018,7 +1028,10 @@ public final class KeyboardService extends InputMethodService
 
     void toolbarVisibilityChanged(boolean visible) {
         getSharedPreferences("hyvel-ui", MODE_PRIVATE).edit().putBoolean("toolbar_hidden", !visible).apply();
-        if (keyboard != null) keyboard.overlayChanged();
+        if (keyboard != null) {
+            keyboard.overlayChanged();
+            keyboard.requestApplyInsets();
+        }
     }
 
     @Override
@@ -1043,6 +1056,31 @@ public final class KeyboardService extends InputMethodService
             session("toolbar", "action", "clipboard");
             if (panels != null) panels.clipboardOpened(start, action.equals("recent-dictations"));
         } else session("toolbar", "action", action);
+    }
+
+    boolean languageMenu() {
+        dismissActionMenu();
+        if (handle == 0 || lastStatus == null || strips == null) return false;
+        if (store.version() != configVersion) reloadConfig();
+        session("cancel_all");
+        // A settings change can rebuild the toolbar, including the pressed button.
+        View anchor = strips.toolbarRow.findViewWithTag("language");
+        if (anchor == null || !anchor.isAttachedToWindow()) return true;
+        final long owner = handle, field = fieldGeneration, request = actionMenuGeneration, version = configVersion;
+        String selected = lastStatus.optString("language");
+        BooleanSupplier current = () -> owner == handle && field == fieldGeneration && request == actionMenuGeneration
+                && version == configVersion && version == store.version() && anchor.isAttachedToWindow();
+        String[] modes = TypingLanguage.selection(settingsJson).modes();
+        android.widget.PopupMenu menu = actionMenu(anchor, false);
+        for (int i = 0; i < modes.length; i += 2) {
+            String code = modes[i];
+            entry(menu, modes[i + 1], current, () -> toolbar("language:" + code))
+                    .setChecked(code.equals(selected));
+        }
+        menu.getMenu().setGroupCheckable(android.view.Menu.NONE, true, true);
+        entry(menu, "Manage languages", current, () -> openSettings("languages"));
+        menu.show();
+        return true;
     }
 
     void wordMenu(View anchor, int index, long strip) {
@@ -1073,7 +1111,7 @@ public final class KeyboardService extends InputMethodService
         }
         String word = state.word;
         if (word.isEmpty()) return;
-        android.widget.PopupMenu menu = actionMenu(anchor);
+        android.widget.PopupMenu menu = actionMenu(anchor, true);
         menu.getMenu().add("“" + word + "”").setEnabled(false);
         final long owner = handle, field = fieldGeneration;
         BooleanSupplier current = () -> owner == handle && field == fieldGeneration && strip == candidateStrip
@@ -1094,19 +1132,20 @@ public final class KeyboardService extends InputMethodService
     }
 
     /** A menu entry that acts only while `current` holds. */
-    private static void entry(android.widget.PopupMenu menu, String label, BooleanSupplier current, Runnable action) {
-        menu.getMenu().add(label).setOnMenuItemClickListener(item -> {
+    private static android.view.MenuItem entry(android.widget.PopupMenu menu, String label, BooleanSupplier current, Runnable action) {
+        return menu.getMenu().add(label).setOnMenuItemClickListener(item -> {
             if (current.getAsBoolean()) action.run();
             return true;
         });
     }
 
-    private android.widget.PopupMenu actionMenu(View anchor) {
+    private android.widget.PopupMenu actionMenu(View anchor, boolean forWord) {
         android.view.ContextThemeWrapper context = new android.view.ContextThemeWrapper(this,
                 theme.dark ? android.R.style.Theme_DeviceDefault : android.R.style.Theme_DeviceDefault_Light);
         android.widget.PopupMenu menu = new android.widget.PopupMenu(context, anchor);
-        actionMenu = menu;
-        menu.setOnDismissListener(m -> { if (actionMenu == m) actionMenu = null; });
+        ActionMenu opened = new ActionMenu(menu, forWord);
+        actionMenu = opened;
+        menu.setOnDismissListener(m -> { if (actionMenu == opened) actionMenu = null; });
         return menu;
     }
 
@@ -1132,7 +1171,7 @@ public final class KeyboardService extends InputMethodService
 
     private void dismissActionMenu() {
         actionMenuGeneration++;
-        if (actionMenu != null) actionMenu.dismiss();
+        if (actionMenu != null) actionMenu.popup().dismiss();
         actionMenu = null;
     }
 

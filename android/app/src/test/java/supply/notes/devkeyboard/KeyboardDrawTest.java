@@ -1,6 +1,8 @@
 package supply.notes.devkeyboard;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import android.content.ContextWrapper;
 import android.content.res.Resources;
@@ -17,6 +19,58 @@ import org.junit.Test;
  * allocates and its cost. Drawing itself (Skia) needs the phone.
  */
 public class KeyboardDrawTest {
+    @Test
+    public void shortLandscapeSharesWidthBetweenEmojiResultsAndKeys() {
+        assertEquals(840, EmojiPicker.fit(2100, 522, 117, 390, true).sideWidth());
+        assertEquals(288, EmojiPicker.fit(576, 240, 48, 390, true).sideWidth());
+        assertEquals(287, EmojiPicker.fit(575, 240, 48, 390, true).sideWidth());
+        assertEquals(685, EmojiPicker.fit(1370, 424, 117, 390, true).sideWidth());
+        assertEquals(240, EmojiPicker.fit(480, 190, 48, 390, true).sideWidth());
+        assertEquals(180, EmojiPicker.fit(360, 144, 48, 320, true).sideWidth());
+        assertEquals(EmojiPicker.SearchLayout.STACKED, EmojiPicker.fit(860, 336, 48, 390, true));
+    }
+
+    @Test
+    public void extraShortPrivateSearchStillHasKeysOnTheUnfoldedKeyboard() {
+        assertEquals(EmojiPicker.SearchLayout.INLINE, EmojiPicker.fit(2152, 315, 117, 852, true));
+        assertEquals(EmojiPicker.SearchLayout.INLINE, EmojiPicker.fit(2152, 607, 117, 852, true));
+        assertEquals(EmojiPicker.SearchLayout.INLINE, EmojiPicker.fit(1024, 288, 48, 600, true));
+        assertEquals(EmojiPicker.SearchLayout.INLINE, EmojiPicker.fit(852, 161, 48, 852, false));
+        assertEquals(EmojiPicker.SearchLayout.STACKED, EmojiPicker.fit(852, 267, 48, 852, false));
+        assertEquals(180, EmojiPicker.fit(360, 157, 48, 360, false).sideWidth());
+    }
+
+    @Test
+    public void shortPortraitSharesWidthWhenStackingWouldFlattenTheKeys() {
+        assertEquals(390, EmojiPicker.fit(780, 499, 117, 320, false).sideWidth());
+        assertEquals(160, EmojiPicker.fit(320, 223, 48, 320, false).sideWidth());
+        assertEquals(EmojiPicker.SearchLayout.STACKED, EmojiPicker.fit(320, 224, 48, 320, false));
+        assertEquals(205, EmojiPicker.fit(411, 204, 48, 411, false).sideWidth());
+        assertEquals(EmojiPicker.SearchLayout.STACKED, EmojiPicker.fit(411, 240, 48, 411, false));
+    }
+
+    @Test
+    public void compactSearchKeepsAFullCellForTheQuery() {
+        for (int width : new int[]{320, 360, 390, 479, 480, 576, 860}) {
+            for (boolean landscape : new boolean[]{true, false}) {
+                EmojiPicker.SearchLayout layout = EmojiPicker.fit(width, 151, 48, 320, landscape);
+                int buttons = layout.clearInFooter(48) ? 2 : 3;
+                assertTrue(layout.sideWidth() - buttons * 48 >= 48);
+                assertEquals(width < 480, layout.clearInFooter(48));
+            }
+        }
+        assertFalse(EmojiPicker.SearchLayout.STACKED.clearInFooter(48));
+        assertFalse(EmojiPicker.SearchLayout.INLINE.clearInFooter(48));
+        assertFalse(EmojiPicker.SearchLayout.BROWSE.clearInFooter(48));
+    }
+
+    @Test
+    public void shortDisplaysLeaveRoomForAnEditorRow() {
+        assertEquals(405, KeyboardView.keyHeightLimit(522, 117));
+        assertEquals(300, KeyboardView.keyHeightLimit(400, 117));
+        assertEquals(0, KeyboardView.keyHeightLimit(0, 117));
+    }
+
     private static final float D = 2.625f; // the Fold7's density
 
     /** The cover screen's letters with the number row: 5 rows, 43 keys, hints on the letters. */

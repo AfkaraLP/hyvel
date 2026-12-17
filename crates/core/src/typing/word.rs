@@ -205,7 +205,7 @@ impl TypingWord {
         {
             let own = self.personal.clone();
             for i in 0..self.langs.list.len() {
-                let r = Reader::new(&self.langs.list[i].model, 0.0, self.swears);
+                let r = Reader::new(&self.langs.list[i], 0.0, self.swears);
                 let spread = self.fast.spread(self.drawn[i].len());
                 let drawn = r.score(grid, at.x, at.y, spread);
                 let tap = own.as_deref().map(|g| r.score(g, at.x, at.y, spread));
@@ -236,8 +236,7 @@ impl TypingWord {
         {
             let lower = c.to_lowercase().next().unwrap_or(c);
             for i in 0..self.langs.list.len() {
-                let tap =
-                    Reader::new(&self.langs.list[i].model, 0.0, self.swears).certain(grid, lower);
+                let tap = Reader::new(&self.langs.list[i], 0.0, self.swears).certain(grid, lower);
                 self.taps[i].push(tap.clone());
                 self.drawn[i].push(tap);
             }
@@ -758,9 +757,7 @@ impl TypingWord {
                     self.langs
                         .list
                         .iter()
-                        .map(|l| {
-                            Reader::new(&l.model, 0.0, self.swears).score(grid, at.x, at.y, 1.0)
-                        })
+                        .map(|l| Reader::new(l, 0.0, self.swears).score(grid, at.x, at.y, 1.0))
                         .collect(),
                 ),
                 grid.row_cost(at.x, at.y),
@@ -1192,7 +1189,7 @@ pub fn starts_sentence(before: &str) -> bool {
 
 /// A swipe can supply the trailing space itself. Automatic Shift also
 /// distinguishes an English abbreviation from the end of a sentence.
-pub(crate) fn sentence_break(before: &str, mode: Option<crate::predict::LangMode>) -> bool {
+pub(crate) fn sentence_break(before: &str, mode: Option<&crate::predict::LangMode>) -> bool {
     let rest = before.trim_end_matches(|c: char| c.is_whitespace() && c != '\n');
     if rest.is_empty() || rest.ends_with('\n') {
         return true;

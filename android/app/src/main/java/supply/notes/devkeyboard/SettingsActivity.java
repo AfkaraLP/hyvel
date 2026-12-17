@@ -28,6 +28,8 @@ import android.widget.TextView;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
@@ -54,7 +56,7 @@ public final class SettingsActivity extends Activity {
     private static final String[] SIZES = {"Extra short", "Short", "Mid-short", "Normal", "Mid-tall", "Tall", "Extra tall"};
 
     private enum Page {
-        HOME("Hyvel"), TYPING("Typing"), PACKS("Vocabulary packs"), LAYOUT("Layout"), FEEL("Key feel"), VOICE("Dictation"),
+        HOME("Hyvel"), TYPING("Typing"), LANGUAGES("Languages"), PACKS("Vocabulary packs"), LAYOUT("Layout"), FEEL("Key feel"), VOICE("Dictation"),
         CLIPS("Clipboard"), LOG("Typing log"), ABOUT("About"), THEME("Theme"), EDIT("Customize theme"), KEYS("Symbol shortcuts");
         final String title;
         Page(String title) { this.title = title; }
@@ -71,7 +73,17 @@ public final class SettingsActivity extends Activity {
     private TextView sample;
     private android.window.OnBackInvokedCallback back;
     private TextView status;
+    private android.app.Dialog languagePicker;
+    private record LanguageDraft(List<String> initial, java.util.Set<String> selected) {}
+    private LanguageDraft languageDraft;
     private final Runnable clearStatus = () -> status("");
+
+    private static WindowInsets fitContent(View v, WindowInsets insets) {
+        android.graphics.Insets i = insets.getInsets(WindowInsets.Type.systemBars()
+                | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+        v.setPadding(i.left, i.top, i.right, i.bottom);
+        return insets;
+    }
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -86,12 +98,7 @@ public final class SettingsActivity extends Activity {
         wide = config.screenWidthDp >= 680 && config.fontScale <= 1.3f;
         root = Ui.column(this);
         root.setFocusableInTouchMode(true);
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            android.graphics.Insets i = insets.getInsets(WindowInsets.Type.systemBars()
-                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-            v.setPadding(i.left, i.top, i.right, i.bottom);
-            return insets;
-        });
+        root.setOnApplyWindowInsetsListener(SettingsActivity::fitContent);
         LinearLayout panes = Ui.row(this);
         root.addView(panes, new LinearLayout.LayoutParams(-1, 0, 1));
         index = new ScrollView(this);
@@ -111,6 +118,10 @@ public final class SettingsActivity extends Activity {
         setContentView(root);
         show(saved == null ? route(getIntent()) : Page.valueOf(saved.getString("section", "HOME")),
                 saved == null ? 0 : saved.getInt("scroll"));
+        if (saved != null && page == Page.LANGUAGES
+                && settings.languages().equals(saved.getStringArrayList("languageBase"))) {
+            editLanguages(settings.languages(), saved.getStringArrayList("languageDraft"));
+        }
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -118,13 +129,19 @@ public final class SettingsActivity extends Activity {
         out.putString("section", page.name());
         out.putString("layer", layer);
         out.putInt("scroll", scroll.getScrollY());
+        // A fold can recreate the activity mid-selection. Keep only the codes,
+        // never the search text or a reference to the old activity.
+        if (editingLanguages()) {
+            out.putStringArrayList("languageBase", new ArrayList<>(languageDraft.initial()));
+            out.putStringArrayList("languageDraft", new ArrayList<>(languageDraft.selected()));
+        }
     }
 
     private Page parent() {
         return switch (page) {
             case HOME -> null;
             case EDIT -> Page.THEME;
-            case PACKS -> Page.TYPING;
+            case LANGUAGES, PACKS -> Page.TYPING;
             case KEYS, THEME -> Page.LAYOUT;
             default -> wide ? null : Page.HOME;
         };
@@ -141,7 +158,15 @@ public final class SettingsActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        show(route(intent), 0);
+        Page destination = route(intent);
+        // The globe in the search field can open this very page again.
+        if (destination == Page.LANGUAGES && editingLanguages()) return;
+        if (languagePicker != null) languagePicker.dismiss();
+        show(destination, 0);
+    }
+
+    private boolean editingLanguages() {
+        return page == Page.LANGUAGES && languageDraft != null && languagePicker != null && languagePicker.isShowing();
     }
 
     @Override
@@ -168,6 +193,7 @@ public final class SettingsActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (languagePicker != null) languagePicker.dismiss();
         if (status != null) status.removeCallbacks(clearStatus);
         if (preview != null) preview.dispose();
         super.onDestroy();
@@ -179,6 +205,7 @@ public final class SettingsActivity extends Activity {
         if (s.startsWith("voice") || s.equals("cleanup-prompt")) return Page.VOICE;
         return switch (s) {
             case "typing" -> Page.TYPING;
+            case "languages" -> Page.LANGUAGES;
             case "dataset" -> Page.LOG;
             case "clipboard-settings" -> Page.CLIPS;
             case "theme" -> Page.THEME;
@@ -198,10 +225,6 @@ public final class SettingsActivity extends Activity {
     private void set(String key, Object value, boolean rebuild) {
         String err = settings.set(key, value);
         if (err != null) status("Not saved: " + err);
-        if (err == null && (key.equals("primary") || key.equals("secondary"))) {
-            android.content.Context app = getApplicationContext();
-            AppData.get(app).io.execute(() -> EngineData.loadTyping(app));
-        }
         if (rebuild || err != null) rebuild();
         if (err == null && (page == Page.FEEL || page == Page.KEYS || page == Page.LAYOUT)) {
             if (preview != null) preview.session("set_config", "settings", settings.json());
@@ -209,6 +232,12 @@ public final class SettingsActivity extends Activity {
                 new Haptics(this).play(root, "press", settings.integer("haptics"), settings.get("vibration_style"),
                         settings.bool("key_sound"));
         }
+    }
+
+    private void tintBars(WindowInsetsController insets) {
+        int bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        insets.setSystemBarsAppearance(theme.dark ? 0 : bars, bars);
     }
 
     void rebuild() {
@@ -219,9 +248,7 @@ public final class SettingsActivity extends Activity {
     private void show(Page next, int y) {
         WindowInsetsController insets = getWindow().getInsetsController();
         if (next != page && getCurrentFocus() instanceof EditText) insets.hide(WindowInsets.Type.ime());
-        int bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-        insets.setSystemBarsAppearance(theme.dark ? 0 : bars, bars);
+        tintBars(insets);
         root.requestFocus(); // commit a focused text option before removing its view
         if (preview != null && page != next) hidePreview();
         if (wide) highlight(page, false);
@@ -245,6 +272,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout c = card(content);
         switch (page) {
             case TYPING -> typing(c);
+            case LANGUAGES -> languages(c);
             case PACKS -> packs(c);
             case LAYOUT -> layout(c);
             case KEYS -> shortcuts(c);
@@ -307,9 +335,7 @@ public final class SettingsActivity extends Activity {
         }
         menu.addView(Ui.section(this, theme, "Keyboard"));
         LinearLayout c = card(menu);
-        String lang = TypingLanguage.get(settings.get("primary")).name();
-        if (!settings.get("secondary").isEmpty()) lang += " and " + TypingLanguage.get(settings.get("secondary")).name();
-        link(c, Page.TYPING, "globe", lang + " · Vocabulary packs");
+        link(c, Page.TYPING, "globe", languageSummary() + " · Vocabulary packs");
         link(c, Page.LAYOUT, "grid", "Size, split and theme");
         link(c, Page.FEEL, "clock", "Sound, vibration and backspace");
         link(c, Page.VOICE, "mic", settings.bool("voice.enabled")
@@ -331,7 +357,7 @@ public final class SettingsActivity extends Activity {
     }
 
     private void highlight(Page section, boolean selected) {
-        View row = menu.findViewWithTag(section == Page.THEME ? Page.LAYOUT : section == Page.PACKS ? Page.TYPING : section);
+        View row = menu.findViewWithTag(section == Page.THEME ? Page.LAYOUT : (section == Page.PACKS || section == Page.LANGUAGES) ? Page.TYPING : section);
         if (row == null) return;
         row.setSelected(selected);
         row.setBackground(selected ? Ui.rounded(theme.cardStroke, 0, Ui.dp(this, 12), 0) : null);
@@ -358,7 +384,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout row = Ui.row(this);
         row.addView(Ui.navRow(this, theme, null, title, names[index], null, v -> {
             if (names.length > 12) {
-                searchChoices(title, pairs, selected, pick);
+                searchChoices(title, pairs, List.of(selected), false, codes -> pick.accept(codes.get(0)));
                 return;
             }
             new AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(names, index, (d, which) -> {
@@ -433,29 +459,85 @@ public final class SettingsActivity extends Activity {
         return e;
     }
 
-    private void searchChoices(String title, String[] pairs, String selected, Consumer<String> pick) {
-        LinearLayout box = Ui.column(this);
-        SearchView search = new SearchView(this);
+    private void searchChoices(String title, String[] pairs, List<String> selected, boolean multiple,
+            Consumer<List<String>> pick) {
+        var checked = new java.util.LinkedHashSet<>(selected);
+        // Keep the search, first result and Save stationary while filtering, even
+        // when the keyboard takes up most of a short or unfolded display.
+        var dialog = new android.app.Dialog(this, theme.dark
+                ? android.R.style.Theme_DeviceDefault_NoActionBar : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+        languagePicker = dialog;
+        languageDraft = multiple ? new LanguageDraft(settings.languages(), checked) : null;
+        dialog.setOnDismissListener(d -> {
+            if (languagePicker == dialog) {
+                languagePicker = null;
+                languageDraft = null;
+            }
+        });
+        var context = dialog.getContext();
+        dialog.getWindow().setDecorFitsSystemWindows(false);
+        LinearLayout page = Ui.column(context);
+        page.setGravity(Gravity.CENTER_HORIZONTAL);
+        page.setBackgroundColor(theme.page);
+        page.setOnApplyWindowInsetsListener(SettingsActivity::fitContent);
+        boolean landscape = getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        LinearLayout box = Ui.padded(context, landscape ? 0 : 4, landscape ? 0 : 12);
+        box.setFocusableInTouchMode(true);
+        box.setAccessibilityPaneTitle(title);
+        page.addView(box, wide && !landscape ? Ui.dp(this, 600) : -1, -1);
+        LinearLayout header = Ui.row(context);
+        header.addView(Ui.leading(Ui.action(context, "", 16, theme.text, "Cancel", v -> dialog.cancel()),
+                "back", theme.text));
+        SearchView search = new SearchView(context);
         search.setQueryHint("Find a language");
         search.setIconifiedByDefault(false);
         search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        box.addView(search);
-        ListView list = new ListView(this);
-        list.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
-        ArrayAdapter<String> rows = new ArrayAdapter<>(this, android.R.layout.simple_list_item_single_choice);
-        java.util.List<String> values = new java.util.ArrayList<>();
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        LinearLayout results = Ui.card(context, theme);
+        if (landscape) {
+            // With the IME open there can be space for only a single row.
+            box.setOrientation(LinearLayout.HORIZONTAL);
+            header.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
+            box.addView(header, new LinearLayout.LayoutParams(0, -2, 1));
+            box.addView(results, new LinearLayout.LayoutParams(0, -1, 1));
+        } else {
+            TextView heading = Ui.title(context, title, 20, theme.text);
+            heading.setTypeface(Theme.inter(this, 600));
+            header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+            box.addView(header);
+            box.addView(results, new LinearLayout.LayoutParams(-1, 0, 1));
+            results.addView(search);
+        }
+        TextView save = Ui.action(context, "", 16, theme.control, null, v -> {
+            dialog.dismiss();
+            pick.accept(List.copyOf(checked));
+        });
+        if (multiple) header.addView(save);
+        ListView list = new ListView(context);
+        list.setChoiceMode(multiple ? ListView.CHOICE_MODE_MULTIPLE : ListView.CHOICE_MODE_SINGLE);
+        ArrayAdapter<String> rows = new ArrayAdapter<>(context, multiple
+                ? android.R.layout.simple_list_item_multiple_choice : android.R.layout.simple_list_item_single_choice);
+        List<String> values = new ArrayList<>();
         list.setAdapter(rows);
-        box.addView(list, new LinearLayout.LayoutParams(-1, -2, 1));
-        TextView empty = Ui.label(this, "No matching languages", 15, theme.text);
-        empty.setPadding(Ui.dp(this, 24), Ui.dp(this, 12), 0, Ui.dp(this, 12));
-        box.addView(empty);
+        results.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        TextView empty = Ui.label(context, "No matching languages", 15, theme.text);
+        empty.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), 0, Ui.dp(this, 12));
+        results.addView(empty);
         list.setEmptyView(empty);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setView(box)
-                .setNegativeButton("Cancel", null).create();
+        Runnable count = () -> {
+            Ui.enable(save, !checked.isEmpty());
+            save.setText("Save (" + checked.size() + ")");
+        };
         list.setOnItemClickListener((parent, view, index, id) -> {
             String code = values.get(index);
-            dialog.dismiss();
-            if (!selected.equals(code)) pick.accept(code);
+            if (multiple) {
+                if (list.isItemChecked(index)) checked.add(code); else checked.remove(code);
+                count.run();
+            } else {
+                dialog.dismiss();
+                if (!checked.contains(code)) pick.accept(List.of(code));
+            }
         });
         SearchView.OnQueryTextListener filter = new SearchView.OnQueryTextListener() {
             @Override public boolean onQueryTextChange(String query) {
@@ -463,55 +545,126 @@ public final class SettingsActivity extends Activity {
                 values.clear();
                 rows.clear();
                 list.clearChoices();
-                String q = query.trim().toLowerCase(java.util.Locale.ROOT);
-                for (int i = 0; i < pairs.length; i += 2) {
-                    if (!pairs[i+1].toLowerCase(java.util.Locale.ROOT).contains(q)
-                            && !pairs[i].equalsIgnoreCase(q)) continue;
-                    rows.add(pairs[i+1]);
+                for (int i : TypingLanguage.matchingRows(pairs, query)) {
+                    rows.add(pairs[i + 1]);
                     values.add(pairs[i]);
                 }
                 rows.notifyDataSetChanged();
-                int current = values.indexOf(selected);
-                if (current >= 0) list.setItemChecked(current, true);
+                for (int i = 0; i < values.size(); ++i)
+                    if (checked.contains(values.get(i))) list.setItemChecked(i, true);
                 list.setSelection(0);
                 return true;
             }
             @Override public boolean onQueryTextSubmit(String query) {
-                if (values.size() == 1) list.performItemClick(list.getChildAt(0), 0, 0);
+                if (!multiple && values.size() == 1) list.performItemClick(list.getChildAt(0), 0, 0);
                 else search.clearFocus();
                 return true;
             }
         };
         search.setOnQueryTextListener(filter);
         filter.onQueryTextChange("");
+        count.run();
+        dialog.setContentView(page);
         dialog.show();
-        search.clearFocus();
+        tintBars(dialog.getWindow().getInsetsController());
+        box.requestFocus();
     }
 
-    private void typing(LinearLayout c) {
-        TypingLanguage first = TypingLanguage.get(settings.get("primary"));
-        TypingLanguage second = TypingLanguage.get(settings.get("secondary"));
-        choice(c, "primary", "Typing language", TypingLanguage.options(""));
-        choice(c, "secondary", "Second language", TypingLanguage.options(first.code()));
-        if (!second.code().isEmpty()) {
-            String[] modes = first.mixesWith(second)
-                    ? new String[] {"auto", "Both, automatically", first.code(), first.name(), second.code(), second.name()}
-                    : new String[] {first.code(), first.name(), second.code(), second.name()};
-            choice(c, "language", "Start typing in", modes);
+    private String languageSummary() {
+        List<String> codes = settings.languages();
+        if (codes.isEmpty()) return "Languages";
+        String first = TypingLanguage.get(codes.get(0)).name();
+        if (codes.size() == 1) return first;
+        String next = TypingLanguage.get(codes.get(1)).name();
+        return codes.size() == 2 ? first + " and " + next : first + ", " + next + " +" + (codes.size() - 2);
+    }
+
+    private void editLanguages(List<String> previous, List<String> selected) {
+        searchChoices("Typing languages", TypingLanguage.options(), selected, true,
+                chosen -> saveLanguages(previous, chosen));
+    }
+
+    private void saveLanguages(List<String> previous, List<String> codes) {
+        if (codes.isEmpty() || codes.equals(previous)) return;
+        settings.reloadIfChanged();
+        if (!previous.equals(settings.languages())) {
+            status("Languages changed in another window. Try again.");
+            rebuild();
+            return;
         }
-        if (first.code().equals("ja") || second.code().equals("ja")) {
-            Ui.switchRow(this, theme, c, "12-key kana flick input",
+        String error = settings.set("languages", new JSONArray(codes));
+        if (error != null) status("Not saved: " + error);
+        else if (previous.size() != codes.size() || !previous.containsAll(codes)) {
+            var app = getApplicationContext();
+            AppData.get(app).io.execute(() -> EngineData.loadTyping(app));
+        }
+        rebuild();
+    }
+
+    private void languages(LinearLayout card) {
+        var selection = TypingLanguage.selection(settings.json());
+        List<String> codes = selection.codes();
+        card.addView(Ui.linkRow(this, theme, "plus", "Add or remove languages", v -> editLanguages(codes, codes)));
+        if (codes.size() > 1) choice(card, "language", "Start typing in", selection.modes());
+        if (codes.contains("ja")) {
+            Ui.switchRow(this, theme, card, "12-key kana flick input",
                     "Tap あ, or slide left for い, up for う, right for え and down for お. Tap 小゛゜ to change the last kana.",
                     settings.bool("kana_flick"), on -> set("kana_flick", on, true));
         }
-        String help = typingHelp(first.code());
-        if (!second.code().isEmpty()) {
-            String extra = typingHelp(second.code());
-            if (help.isEmpty()) help = extra;
-            else if (second.code().equals("zh") || second.code().equals("ja")) help += "\n" + extra;
-            help = (help.isEmpty() ? "" : help + " ") + "Tap the globe to switch languages.";
+        if (selection.automatic().size() > 1) {
+            String keys = settings.get("arrangement").equals("auto")
+                    ? " uses " + TypingLanguage.get(selection.automatic().get(0)).name() + " keys and" : "";
+            content.addView(Ui.body(this, theme, "Automatic" + keys + " suggests words in "
+                    + selection.automatic().size() + " languages."));
         }
-        if (!help.isEmpty()) c.addView(Ui.body(this, theme, help));
+        boolean multiple = codes.size() > 1;
+        content.addView(Ui.section(this, theme, multiple ? "Globe order" : "Your keyboard"));
+        content.addView(Ui.body(this, theme, multiple
+                ? "Tap the globe to cycle through keyboards. Hold it to jump to one."
+                : "Tap the globe to open Languages and add another keyboard."));
+        LinearLayout rows = card(content);
+        for (String code : codes) {
+            TypingLanguage l = TypingLanguage.get(code);
+            LinearLayout row = Ui.row(this);
+            LinearLayout label = Ui.padded(this, 12, 12);
+            label.addView(Ui.text(this, theme, l.name(), 16, false));
+            String detail = l.nativeName().equals(l.name()) ? "" : l.nativeName();
+            String support = "";
+            if (selection.automatic().size() > 1 && selection.automatic().contains(code)) support = "Automatic";
+            else if (l.model().isEmpty()) support = switch (code) {
+                case "ja" -> settings.bool("kana_flick") ? "Kana flick" : "Romaji";
+                case "zh" -> "Pinyin";
+                case "ko" -> "두벌식";
+                default -> "Tap typing";
+            };
+            if (!support.isEmpty()) detail += (detail.isEmpty() ? "" : " · ") + support;
+            if (!detail.isEmpty()) label.addView(Ui.text(this, theme, detail, 14, true));
+            row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+            if (multiple) {
+                row.addView(moveLanguage(codes, l, -1));
+                row.addView(moveLanguage(codes, l, 1));
+            }
+            rows.addView(row);
+        }
+        for (String code : codes) {
+            String help = typingHelp(code);
+            if (!help.isEmpty()) content.addView(Ui.body(this, theme, help));
+        }
+    }
+
+    private View moveLanguage(List<String> codes, TypingLanguage l, int step) {
+        int from = codes.indexOf(l.code()), to = from + step;
+        String direction = step < 0 ? "up" : "down";
+        TextView move = Ui.action(this, "", 16, theme.control, "Move " + l.name() + " " + direction, v -> {
+            List<String> next = new ArrayList<>(codes);
+            java.util.Collections.swap(next, from, to);
+            saveLanguages(codes, next);
+        });
+        return Ui.enable(Ui.leading(move, "arrow_" + direction, theme.control), to >= 0 && to < codes.size());
+    }
+
+    private void typing(LinearLayout c) {
+        link(c, Page.LANGUAGES, "globe", languageSummary());
         choice(c, "writing_style", "Writing style",
                 "standard", "Standard", "casual", "Casual", "sentences", "Sentence case");
         c.addView(Ui.body(this, theme, switch (settings.get("writing_style")) {
@@ -519,7 +672,7 @@ public final class SettingsActivity extends Activity {
             case "sentences" -> "Capitalize new sentences as you type or swipe. Tap Shift to start in lowercase. Double-space adds a period.";
             default -> "Use Shift for capitals. Suggestions start sentences with a capital. Double-space adds a period.";
         }));
-        if (!first.model().isEmpty() || !second.model().isEmpty()) {
+        if (settings.languages().stream().anyMatch(code -> !TypingLanguage.get(code).model().isEmpty())) {
             toggle(c, "autocorrect", "Auto-correct", "Press Backspace to undo a correction");
             toggle(c, "swipe", "Swipe typing", "Slide across the letters to type a word");
         }
@@ -540,9 +693,7 @@ public final class SettingsActivity extends Activity {
             case "ko" -> "Type in 두벌식. Shift gives tense consonants and ㅒ or ㅖ. Backspace undoes one key at a time.";
             case "el" -> "Tap ´ after a vowel for tonos. Sigma changes to ς at the end of a word.";
             case "cs", "sk" -> "Tap ´ or ˇ after a letter to add an accent.";
-            default -> TypingLanguage.get(code).model().isEmpty()
-                    ? TypingLanguage.get(code).name() + " uses its own keys without automatic corrections or swipe."
-                    : "";
+            default -> "";
         };
     }
 

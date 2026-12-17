@@ -15,6 +15,161 @@ fn keys(code: &str) -> E {
 }
 
 #[test]
+fn emoji_search_can_type_catalogue_names_from_every_keyboard() {
+    let query = crate::session::EditorProfile {
+        kind: crate::session::EditorKind::EmojiSearch,
+        private: true,
+        ..TEXT
+    };
+    let cfg = Config::parse(r#"{"languages":["ko","ar","sv","de"],"language":"ko"}"#).unwrap();
+    assert_eq!(cfg.clone().for_emoji_search().language, "sv");
+    assert_eq!(cfg.language, "ko");
+    assert_eq!(config("el", "").for_emoji_search().language, "en");
+    assert_eq!(config("en", "sv").for_emoji_search().language, "auto");
+    for profile in profiles::PROFILES {
+        let mut cfg = config(profile.code, "");
+        cfg.kana_flick = true;
+        let mut s = sized(cfg.for_emoji_search(), 1028, 2.5);
+        super::open(&mut s, query, "");
+        let keys = snapshot(&s).keys;
+        for c in 'a'..='z' {
+            assert!(
+                keys.iter().any(|k| k.label == c.to_string()),
+                "{} lacks {c}",
+                profile.code
+            );
+        }
+    }
+}
+
+#[test]
+fn legacy_language_preferences_keep_their_order_start_and_privacy_options() {
+    let c = Config::parse(r#"{"primary":"en-GB","secondary":"de","language":"de","learn_words":false,"word_packs":["infra"]}"#).unwrap();
+    assert_eq!(c.languages, ["en-GB", "de"]);
+    assert_eq!(c.language, "de");
+    assert!(!c.learn_words);
+    assert_eq!(c.word_packs, ["infra"]);
+    assert!(!c.to_json().contains("\"primary\""));
+    assert!(!c.to_json().contains("\"secondary\""));
+    assert_eq!(config("ko", "").languages, ["ko"]);
+    assert_eq!(config("en", "en").languages, ["en"]);
+    assert_eq!(config("en", "sv").language, "auto");
+    let c = Config::parse(
+        r#"{"languages":["en-GB","es","fr-CA","en","fr","zh","de"],"language":"sv"}"#,
+    )
+    .unwrap();
+    assert_eq!(c.language, "auto");
+    assert_eq!(
+        c.automatic_languages().collect::<Vec<_>>(),
+        [("en-GB", "en"), ("es", "es"), ("fr-CA", "fr"), ("de", "de")]
+    );
+}
+
+#[test]
+fn a_round_trip_through_another_script_keeps_the_chosen_initial() {
+    let c =
+        Config::parse(r#"{"languages":["en","ja","zh","ko","ar"],"writing_style":"sentences"}"#)
+            .unwrap();
+    let mut e = E::with(c, TEXT);
+    e.key("Shift");
+    for next in ["ja", "zh", "ko", "ar", "en"] {
+        e.key_toolbar("language");
+        assert_eq!(e.s.lang_mode().name(), next);
+    }
+    assert!(
+        e.key("a")
+            .contains(&Effect::SetComposing { text: "a".into() })
+    );
+}
+
+#[test]
+fn active_languages_preserve_order_and_selected_start_and_have_no_pair_limit() {
+    let source = r#"{"languages":["ja","en-GB","es","ko","fr-CA","zh","en","es","unknown","fr","el"],"language":"zh"}"#;
+    let c = Config::parse(source).unwrap();
+    let mut e = E::with(c.clone(), TEXT);
+    assert_eq!(e.s.lang_mode().name(), "zh");
+    let clean: serde_json::Value = serde_json::from_str(&c.to_json()).unwrap();
+    assert_eq!(
+        clean["languages"],
+        serde_json::json!(["ja", "en-GB", "es", "ko", "fr-CA", "zh", "en", "fr", "el"])
+    );
+    assert_eq!(Config::parse(&c.to_json()).unwrap(), c);
+    for code in [
+        "en", "fr", "el", "auto", "ja", "en-GB", "es", "ko", "fr-CA", "zh",
+    ] {
+        let fx = e.s.toolbar_action("language", e.t + 1);
+        e.pump(fx);
+        assert_eq!(e.s.lang_mode().name(), code);
+        if code == "auto" {
+            assert_eq!(e.s.lang_mode().layout(), "en-GB");
+        }
+    }
+}
+
+#[test]
+fn switching_from_symbols_shows_the_chosen_keyboard() {
+    let c = Config::parse(r#"{"languages":["en","es","ko"]}"#).unwrap();
+    let mut e = E::with(c, TEXT);
+    for (action, mode) in [("language", "en"), ("language:ko", "ko")] {
+        e.key("?123");
+        assert_ne!(e.s.active_layer(), 0);
+        e.key_toolbar(action);
+        assert_eq!(e.s.lang_mode().name(), mode);
+        assert_eq!(e.s.active_layer(), 0);
+    }
+    assert!(
+        e.type_text("ㅎㅏㄴ")
+            .contains(&Effect::SetComposing { text: "한".into() })
+    );
+}
+
+#[test]
+fn direct_language_selection_finishes_script_input_and_rejects_stale_choices() {
+    let c = Config::parse(r#"{"languages":["en","ja","ko","zh"],"language":"ko"}"#).unwrap();
+    let mut e = E::with(c, TEXT);
+    assert_eq!(e.s.lang_mode().name(), "ko");
+    e.type_text("ㅎㅏㄴ");
+    let fx = e.s.toolbar_action("language:ja", e.t + 1);
+    assert!(fx.contains(&Effect::FinishComposing), "{fx:?}");
+    e.pump(fx);
+    assert!(
+        e.type_text("ka")
+            .contains(&Effect::SetComposing { text: "か".into() })
+    );
+    for action in ["language:es", "language:auto", "language:", "language:ja"] {
+        let fx = e.s.toolbar_action(action, e.t + 1);
+        assert!(edits(&fx).is_empty(), "{fx:?}");
+        assert_eq!(e.s.lang_mode().name(), "ja");
+    }
+    assert!(
+        e.key("backspace")
+            .contains(&Effect::SetComposing { text: "k".into() })
+    );
+}
+
+#[test]
+fn every_catalogue_language_can_be_enabled_at_once() {
+    let codes: Vec<_> = profiles::PROFILES.iter().map(|p| p.code).collect();
+    let config =
+        Config::parse(&serde_json::json!({"languages":codes,"language":"auto"}).to_string())
+            .unwrap();
+    let mut e = E::with(config, TEXT);
+    assert_eq!(e.s.lang_mode().name(), "auto");
+    for &code in &codes {
+        let fx = e.s.toolbar_action("language", e.t + 1);
+        e.pump(fx);
+        assert_eq!(e.s.lang_mode().name(), code);
+        assert!(
+            e.s.geometry()
+                .iter()
+                .all(|k| k.rect.w > 0.0 && k.rect.h > 0.0)
+        );
+    }
+    e.s.toolbar_action("language", e.t + 1);
+    assert_eq!(e.s.lang_mode().name(), "auto");
+}
+
+#[test]
 fn language_pairs_only_mix_different_prediction_models() {
     for (first, second, expected) in [
         ("en-GB", "en", "en-GB"),
@@ -67,7 +222,7 @@ fn every_language_has_reachable_keys_on_cover_and_unfolded_screens() {
         for number_row in [true, false] {
             for width in [810, 2076] {
                 let mut c = config(p.code, "");
-                assert_eq!(c.primary, p.code);
+                assert_eq!(c.languages, [p.code]);
                 assert_eq!(c.arrangement, "auto");
                 c.wide_layout = WideLayout::Split;
                 c.number_row = number_row;
