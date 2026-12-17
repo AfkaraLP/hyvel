@@ -51,6 +51,8 @@ pub enum EditorKind {
     Email,
     /// A URL field: an address whose comma key types /.
     Url,
+    /// Local emoji query. The key deletes in the app, the header in the query.
+    EmojiSearch,
 }
 
 impl EditorKind {
@@ -71,6 +73,7 @@ impl EditorKind {
             5 => EditorKind::Address,
             6 => EditorKind::Email,
             7 => EditorKind::Url,
+            8 => EditorKind::EmojiSearch,
             _ => EditorKind::Text,
         }
     }
@@ -635,6 +638,12 @@ impl Session {
             && self.meta() == 0
     }
 
+    pub(crate) fn emoji_search(&self) -> bool {
+        self.editor
+            .as_ref()
+            .is_some_and(|ed| ed.profile.kind == EditorKind::EmojiSearch)
+    }
+
     pub fn desired_height(&self, density: f32) -> u32 {
         self.height_for_width(self.bounds.map_or(0, |b| b.width_px), density)
     }
@@ -1100,14 +1109,21 @@ impl Session {
         Vec::new()
     }
 
-    /// Toolbar buttons go through the same action path as keys.
+    /// Picker buttons delete in their target session without inheriting a
+    /// keyboard chord. Alt+Backspace can delete an entire line in an app.
     pub fn toolbar_action(&mut self, name: &str, now_ms: u64) -> Vec<Effect> {
         let mut fx = Vec::new();
         self.dataset.set_clock(now_ms);
         match Action::parse(name) {
             Ok(a) => {
                 self.ds_toolbar(&a);
-                self.perform(&a, now_ms, &mut fx);
+                if a == Action::Backspace {
+                    self.copied_passed(&mut fx);
+                    self.backspace(0, &mut fx);
+                    self.consume_modifiers(&mut fx);
+                } else {
+                    self.perform(&a, now_ms, &mut fx);
+                }
                 self.dataset.end_cause();
             }
             Err(e) => fx.push(Effect::Notice { text: e }),
@@ -1351,6 +1367,7 @@ impl Session {
                     self.edit.last_space = self.editor.as_ref().map(|e| (now_ms, e.sel_start));
                 }
             }
+            Action::Backspace if self.emoji_search() => fx.push(Effect::AppBackspace),
             Action::Backspace => self.backspace(meta, fx),
             Action::Delete => {
                 self.finalize_composition(fx);
