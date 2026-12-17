@@ -79,6 +79,61 @@ fn vocabulary_packs_are_optional_manual_completions() {
 }
 
 #[test]
+fn pack_shorthand_is_pickable_and_space_keeps_the_typed_case() {
+    let mut e = E::cfg(|c| {
+        c.word_packs = crate::packs::PACKS.iter().map(|p| p.id.into()).collect();
+    });
+    for (typed, pick) in [
+        ("k3", "k3s"),
+        ("k8", "k8s"),
+        ("tal", "Talos"),
+        ("talosc", "talosctl"),
+        ("o11", "o11y"),
+        ("iyk", "IYKYK"),
+        ("copi", "copium"),
+        ("grp", "GRPO"),
+        ("lgt", "LGTM"),
+        ("pit", "PITR"),
+    ] {
+        e.new_field();
+        e.type_text(typed);
+        assert_eq!(edits(&e.pick(pick)), [commit(&format!("{pick} "))]);
+    }
+    for typed in ["k3s", "k8s", "talos", "lgtm", "grpo", "pitr"] {
+        e.new_field();
+        e.type_text(typed);
+        assert_eq!(edits(&e.key("space")), [commit(&format!("{typed} "))]);
+    }
+}
+
+#[test]
+fn pack_completions_are_reachable_before_a_mark_ends_composition() {
+    let mut c = Config::parse(r#"{"primary":"nl","secondary":"","word_packs":["infra"]}"#).unwrap();
+    let mut e = E::with(c.clone(), TEXT);
+    e.type_text("kubea");
+    assert_eq!(
+        edits(&e.pick("kube-apiserver")),
+        [commit("kube-apiserver ")]
+    );
+
+    c.word_packs = crate::packs::PACKS.iter().map(|p| p.id.into()).collect();
+    let mut e = E::with(c, TEXT);
+    for (typed, pick) in [
+        ("onca", "on-call"),
+        ("kubep", "kube-proxy"),
+        ("cicd", "CI/CD"),
+        ("nextj", "Next.js"),
+        ("cpp", "C++"),
+        ("csharp", "C#"),
+        ("pgstatac", "pg_stat_activity"),
+    ] {
+        e.new_field();
+        e.type_text(typed);
+        assert_eq!(edits(&e.pick(pick)), [commit(&format!("{pick} "))]);
+    }
+}
+
+#[test]
 fn a_pack_term_preserves_corrections_to_prior_words() {
     let mut e = E::cfg(|c| {
         c.language = "en".into();

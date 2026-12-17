@@ -78,12 +78,20 @@ and some names and uncommon characters are missing.
 ## Add vocabulary
 
 Open **Typing → Vocabulary packs** to preview a pack or switch it on.
-All five are optional and work offline. The AI and startup packs include
-names like Claude Sonnet and shortcuts like WAGMI. The other three cover
-development, infrastructure and databases.
+All five are optional and work offline.
 
-Start typing a term, then tap it in the suggestions. You can omit spaces
-in a phrase, so `t3c` offers **T3 Code**. Pressing Space keeps the spelling
+| Pack | Try typing | Tap to insert |
+|---|---|---|
+| How to Escape the Permanent Underclass | `copi` | copium |
+| AGI Starter Pack | `grp` | GRPO |
+| It Works on My Machine | `lgt` | LGTM |
+| Just One More YAML File | `k3`, `k8`, `tal` | k3s, k8s, Talos |
+| We Have Postgres at Home | `pit` | PITR |
+
+Start typing a term, then tap it in the suggestions. You can skip spaces
+and punctuation. Try `t3c` for **T3 Code**, `kubep` for **kube-proxy**
+or `cicd` for **CI/CD**. For **C++** and **C#**, type `cpp` and `csharp`.
+Pressing Space keeps the spelling
 of a complete pack term. Turning off a pack drops its suggestions without
 changing your saved words or your languages.
 
