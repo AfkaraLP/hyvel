@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
@@ -26,6 +27,9 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import androidx.core.content.FileProvider;
+
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -73,6 +77,9 @@ public final class SettingsActivity extends Activity {
     private TextView sample;
     private android.window.OnBackInvokedCallback back;
     private TextView status;
+    private AppUpdate update;
+    private File apk;
+    private String updateProgress;
     private android.app.Dialog languagePicker;
     private record LanguageDraft(List<String> initial, java.util.Set<String> selected) {}
     private LanguageDraft languageDraft;
@@ -349,7 +356,7 @@ public final class SettingsActivity extends Activity {
                 null, v -> startActivity(new Intent(this, VocabActivity.class))));
         link(c, Page.CLIPS, "clipboard", settings.bool("clipboard_history") ? "History on" : "History off");
         link(c, Page.LOG, "record", DatasetRecorder.get(this).enabled() ? "Recording enabled" : "Recording off");
-        link(menu, Page.ABOUT, "info", "Licences and diagnostics");
+        link(menu, Page.ABOUT, "info", "Updates, licences and diagnostics");
     }
 
     private void link(LinearLayout card, Page to, String icon, String summary) {
@@ -1330,6 +1337,10 @@ public final class SettingsActivity extends Activity {
     }
 
     private void about(LinearLayout c) {
+        String action = updateProgress != null ? updateProgress : update == null ? "Check for updates"
+                : (apk == null ? "Download " : "Install ") + update.version();
+        c.addView(Ui.navRow(this, theme, "arrow_down", action, "Public releases on GitHub, including alphas",
+                null, v -> updateHyvel()));
         c.addView(Ui.navRow(this, theme, "info", "About Hyvel", "Data sources and licences", null, v ->
                 dialog("About", "Hyvel, development alpha, MIT licence. Offline typing and dictation. Cloud voice is optional.\n\n"
                         + "Typing, corrections and swipe typing: a port of Hex's typing core (github.com/anomalyco/hex, "
@@ -1343,6 +1354,60 @@ public final class SettingsActivity extends Activity {
                         .setNeutralButton("Third-party notices", (d, w) -> notices()).show()));
         c.addView(Ui.navRow(this, theme, "info", "Share a diagnostic report",
                 "Timings and events; no typed text, audio or keys", null, v -> Diagnostics.share(this)));
+    }
+
+    private void updateHyvel() {
+        if (updateProgress != null) return;
+        if (apk != null) {
+            if (!apk.isFile()) {
+                showUpdate(update, null, "Update file removed. Download it again.");
+                return;
+            }
+            try {
+                if (!getPackageManager().canRequestPackageInstalls()) {
+                    new AlertDialog.Builder(this).setTitle("Allow updates from Hyvel?")
+                            .setMessage("Allow this source in Android settings, then return and tap Install again.")
+                            .setPositiveButton("Settings", (d, w) -> openInstaller(new Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))))
+                            .setNegativeButton("Cancel", null).show();
+                    return;
+                }
+                Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".updates", apk);
+                openInstaller(new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            } catch (RuntimeException e) { status("Couldn’t open the update"); }
+            return;
+        }
+        AppUpdate selected = update;
+        updateProgress = selected == null ? "Checking for updates…" : "Downloading " + selected.version() + "…";
+        rebuild();
+        new Thread(() -> {
+            try {
+                AppUpdate release = selected == null ? AppUpdate.check(this) : selected;
+                File file = selected == null ? null : selected.download(this);
+                runOnUiThread(() -> showUpdate(release, file, release == null ? "Hyvel is up to date" : ""));
+            } catch (SecurityException e) {
+                runOnUiThread(() -> showUpdate(null, null, "This APK doesn’t match the installed app or its signing key"));
+            } catch (Exception e) {
+                runOnUiThread(() -> showUpdate(null, null, selected == null
+                        ? "Couldn’t check for updates" : "Couldn’t download or verify the update"));
+            }
+        }, "hyvel-update").start();
+    }
+
+    private void showUpdate(AppUpdate release, File file, String message) {
+        updateProgress = null;
+        update = release;
+        apk = file;
+        if (page == Page.ABOUT && !isDestroyed() && !isFinishing()) {
+            rebuild();
+            status(message);
+        }
+    }
+
+    private void openInstaller(Intent intent) {
+        try { startActivity(intent); }
+        catch (android.content.ActivityNotFoundException | SecurityException e) { status("Installer unavailable"); }
     }
 
     /** The notices shipped in the APK (assets/licenses/NOTICES.txt, generated by tools/licenses/gen.py). */
