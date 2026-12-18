@@ -3,8 +3,11 @@ package supply.notes.devkeyboard;
 import static org.junit.Assert.*;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -34,6 +37,28 @@ public class AppUpdateTest {
         other.getJSONArray("assets").getJSONObject(1).put("browser_download_url", "https://example.org/hyvel.apk");
         JSONArray invalid = new JSONArray().put(other).put(release(111).put("tag_name", "v0.7.53-alpha"));
         assertThrows(IOException.class, () -> AppUpdate.newer(invalid, 100));
+    }
+
+    @Test public void rotatingDuringDownloadKeepsOneRequestAndDeliversTheApkToTheNewScreen() throws Exception {
+        AppUpdate release = AppUpdate.newer(new JSONArray().put(release(112)), 111);
+        File apk = new File("112.apk");
+        var notified = new ArrayList<String>();
+        var job = AppUpdate.Session.attach(null, message -> notified.add("original"));
+        job.finish(release, null, "");
+        notified.clear();
+        assertTrue(job.begin());
+        Runnable complete = () -> job.finish(release, apk, "");
+
+        job.detach();
+        var rotated = AppUpdate.Session.attach(job, message -> notified.add("rotated"));
+        assertEquals(release, rotated.release);
+        assertTrue(rotated.running);
+        assertFalse(rotated.begin());
+        complete.run();
+        assertEquals(List.of("rotated"), notified);
+        assertFalse(rotated.running);
+        assertEquals(release, rotated.release);
+        assertEquals(apk, rotated.apk);
     }
 
     @Test public void checksBothLengthAndDigestBeforeOpeningTheInstaller() throws Exception {

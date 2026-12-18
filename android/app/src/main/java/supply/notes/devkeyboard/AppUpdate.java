@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /** Public releases include prereleases. The signed APK name carries Android's version code (docs/ci.md). */
@@ -25,6 +26,35 @@ record AppUpdate(String version, long code, String url, long size, String digest
     private static final String RELEASES = "https://api.github.com/repos/notes-supply/hyvel/releases";
     private static final String DOWNLOAD = "https://github.com/notes-supply/hyvel/releases/download/";
     private static final Pattern APK = Pattern.compile("hyvel-([0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9.-]+)?)-([0-9]{1,10})\\.apk");
+
+    /** Main-thread state retained across settings recreation. Only the current screen observes it. */
+    static final class Session {
+        AppUpdate release;
+        File apk;
+        boolean running;
+        private Consumer<String> changed;
+
+        static Session attach(Object retained, Consumer<String> changed) {
+            Session session = retained instanceof Session previous ? previous : new Session();
+            session.changed = changed;
+            return session;
+        }
+
+        void detach() { changed = null; }
+
+        boolean begin() {
+            if (running || apk != null) return false;
+            running = true;
+            return true;
+        }
+
+        void finish(AppUpdate release, File apk, String message) {
+            running = false;
+            this.release = release;
+            this.apk = apk;
+            if (changed != null) changed.accept(message);
+        }
+    }
 
     static AppUpdate check(Context app) throws IOException, JSONException, PackageManager.NameNotFoundException {
         long installed = app.getPackageManager().getPackageInfo(app.getPackageName(), 0).getLongVersionCode();

@@ -77,9 +77,7 @@ public final class SettingsActivity extends Activity {
     private TextView sample;
     private android.window.OnBackInvokedCallback back;
     private TextView status;
-    private AppUpdate update;
-    private File apk;
-    private String updateProgress;
+    private AppUpdate.Session updates;
     private android.app.Dialog languagePicker;
     private record LanguageDraft(List<String> initial, java.util.Set<String> selected) {}
     private LanguageDraft languageDraft;
@@ -95,6 +93,7 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        updates = AppUpdate.Session.attach(getLastNonConfigurationInstance(), this::showUpdate);
         if (getActionBar() != null) getActionBar().hide();
         getWindow().setDecorFitsSystemWindows(false);
         if (saved != null) layer = saved.getString("layer", "base");
@@ -198,8 +197,11 @@ public final class SettingsActivity extends Activity {
         super.onPause();
     }
 
+    @Override public Object onRetainNonConfigurationInstance() { return updates; }
+
     @Override
     protected void onDestroy() {
+        updates.detach();
         if (languagePicker != null) languagePicker.dismiss();
         if (status != null) status.removeCallbacks(clearStatus);
         if (preview != null) preview.dispose();
@@ -1337,8 +1339,11 @@ public final class SettingsActivity extends Activity {
     }
 
     private void about(LinearLayout c) {
-        String action = updateProgress != null ? updateProgress : update == null ? "Check for updates"
-                : (apk == null ? "Download " : "Install ") + update.version();
+        AppUpdate update = updates.release;
+        String action;
+        if (update == null) action = updates.running ? "Checking for updates…" : "Check for updates";
+        else if (updates.running) action = "Downloading " + update.version() + "…";
+        else action = (updates.apk == null ? "Download " : "Install ") + update.version();
         c.addView(Ui.navRow(this, theme, "arrow_down", action, "Public releases on GitHub, including alphas",
                 null, v -> updateHyvel()));
         c.addView(Ui.navRow(this, theme, "info", "About Hyvel", "Data sources and licences", null, v ->
@@ -1357,10 +1362,10 @@ public final class SettingsActivity extends Activity {
     }
 
     private void updateHyvel() {
-        if (updateProgress != null) return;
+        File apk = updates.apk;
         if (apk != null) {
             if (!apk.isFile()) {
-                showUpdate(update, null, "Update file removed. Download it again.");
+                updates.finish(updates.release, null, "Update file removed. Download it again.");
                 return;
             }
             try {
@@ -1378,27 +1383,27 @@ public final class SettingsActivity extends Activity {
             } catch (RuntimeException e) { status("Couldn’t open the update"); }
             return;
         }
-        AppUpdate selected = update;
-        updateProgress = selected == null ? "Checking for updates…" : "Downloading " + selected.version() + "…";
+        AppUpdate.Session job = updates;
+        if (!job.begin()) return;
+        AppUpdate selected = job.release;
+        var app = getApplicationContext();
+        var main = app.getMainExecutor();
         rebuild();
         new Thread(() -> {
             try {
-                AppUpdate release = selected == null ? AppUpdate.check(this) : selected;
-                File file = selected == null ? null : selected.download(this);
-                runOnUiThread(() -> showUpdate(release, file, release == null ? "Hyvel is up to date" : ""));
+                AppUpdate release = selected == null ? AppUpdate.check(app) : selected;
+                File file = selected == null ? null : selected.download(app);
+                main.execute(() -> job.finish(release, file, release == null ? "Hyvel is up to date" : ""));
             } catch (SecurityException e) {
-                runOnUiThread(() -> showUpdate(null, null, "This APK doesn’t match the installed app or its signing key"));
+                main.execute(() -> job.finish(null, null, "This APK doesn’t match the installed app or its signing key"));
             } catch (Exception e) {
-                runOnUiThread(() -> showUpdate(null, null, selected == null
+                main.execute(() -> job.finish(null, null, selected == null
                         ? "Couldn’t check for updates" : "Couldn’t download or verify the update"));
             }
         }, "hyvel-update").start();
     }
 
-    private void showUpdate(AppUpdate release, File file, String message) {
-        updateProgress = null;
-        update = release;
-        apk = file;
+    private void showUpdate(String message) {
         if (page == Page.ABOUT && !isDestroyed() && !isFinishing()) {
             rebuild();
             status(message);
